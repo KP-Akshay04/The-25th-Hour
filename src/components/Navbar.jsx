@@ -29,7 +29,7 @@ export default function Navbar() {
             </a></li>
           ))}
         </ul>
-        <a href="#experience" className="btn btn-primary hidden !min-h-[40px] !px-5 !text-sm lg:inline-flex">Discover Your Extra Hour</a>
+        <a href="/dashboard" className="btn btn-primary hidden !min-h-[40px] !px-5 !text-sm lg:inline-flex">Enter Workspace</a>
         <button className="grid h-11 w-11 place-items-center rounded-full border border-white/10 lg:hidden" aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="mobile-menu" onClick={() => setOpen(!open)}>
           {open ? <X size={20} /> : <Menu size={20} />}
         </button>
@@ -43,7 +43,7 @@ export default function Navbar() {
                 <li key={h}><a href={h} onClick={() => setOpen(false)} className="block border-b border-white/5 py-4 font-display text-3xl font-medium">{l}</a></li>
               ))}
             </ul>
-            <a href="#experience" onClick={() => setOpen(false)} className="btn btn-primary w-full">Discover Your Extra Hour</a>
+            <a href="/dashboard" onClick={() => setOpen(false)} className="btn btn-primary w-full">Enter Workspace</a>
           </motion.div>
         )}
       </AnimatePresence>
