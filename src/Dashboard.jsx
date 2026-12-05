@@ -2,13 +2,16 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft, Bell, CalendarDays, Check, CheckCircle2, Clock3, LayoutDashboard,
   ListTodo, Plus, Sparkles, Target, Trash2, GraduationCap, ChartNoAxesCombined,
-  Settings, X
+  Settings, X, Pencil, ChevronLeft, ChevronRight, AlarmClock, CalendarCheck
 } from 'lucide-react'
 
-const STORAGE_KEY = 'the-25th-hour.tasks.v1'
+const TASKS_KEY = 'the-25th-hour.tasks.v2'
+const EXTRA_KEY = 'the-25th-hour.extra-hour.v1'
+const categories = ['Work', 'Education', 'Personal', 'Health', 'Learning', 'Dreams']
+const priorities = ['Low', 'Medium', 'High']
 const navItems = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'tasks', label: 'My Tasks', icon: ListTodo },
+  { id: 'tasks', label: 'My Day', icon: ListTodo },
   { id: 'extra', label: '25th Hour', icon: Clock3 },
   { id: 'aria', label: 'ARIA Assistant', icon: Sparkles },
   { id: 'learning', label: 'Learning Roadmap', icon: GraduationCap },
@@ -16,61 +19,68 @@ const navItems = [
   { id: 'progress', label: 'Progress', icon: ChartNoAxesCombined },
   { id: 'settings', label: 'Settings', icon: Settings }
 ]
-const categories = ['Work', 'Education', 'Personal', 'Health', 'Learning', 'Dreams']
-
-function readTasks() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
-    return Array.isArray(saved) ? saved : []
-  } catch {
-    return []
-  }
+const todayISO = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 }
-
-function dateLabel() {
-  return new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())
+const safeRead = (key, fallback) => {
+  try { const value = JSON.parse(localStorage.getItem(key) || 'null'); return value ?? fallback } catch { return fallback }
 }
+const formatDate = value => new Intl.DateTimeFormat('en', { weekday:'long', month:'long', day:'numeric' }).format(new Date(value + 'T12:00:00'))
+const formatTime = value => {
+  if (!value) return ''
+  const [h,m] = value.split(':').map(Number)
+  return new Intl.DateTimeFormat('en', { hour:'numeric', minute:'2-digit' }).format(new Date(2000,0,1,h,m))
+}
+const emptyForm = () => ({ title:'', description:'', date:todayISO(), start:'09:00', end:'10:00', category:'Personal', priority:'Medium', reminder:false })
 
 export default function Dashboard() {
   const [active, setActive] = useState('overview')
-  const [tasks, setTasks] = useState(readTasks)
-  const [title, setTitle] = useState('')
-  const [category, setCategory] = useState('Personal')
-  const [priority, setPriority] = useState('Medium')
-  const [time, setTime] = useState('18:00')
+  const [tasks, setTasks] = useState(() => safeRead(TASKS_KEY, []))
+  const [selectedDate, setSelectedDate] = useState(todayISO())
+  const [filter, setFilter] = useState('all')
+  const [form, setForm] = useState(emptyForm())
+  const [editingId, setEditingId] = useState(null)
   const [showForm, setShowForm] = useState(false)
-  const [extraEnabled, setExtraEnabled] = useState(false)
-  const [extraGoal, setExtraGoal] = useState('Pursue a personal dream')
+  const [extra, setExtra] = useState(() => safeRead(EXTRA_KEY, { enabled:false, goal:'Pursue a personal dream' }))
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks))
-  }, [tasks])
+  useEffect(() => { localStorage.setItem(TASKS_KEY, JSON.stringify(tasks)) }, [tasks])
+  useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)) }, [extra])
 
-  const completed = tasks.filter(task => task.done).length
-  const pending = tasks.length - completed
-  const progress = tasks.length ? Math.round((completed / tasks.length) * 100) : 0
-  const sortedTasks = useMemo(() => [...tasks].sort((a, b) => a.time.localeCompare(b.time)), [tasks])
-
-  function addTask(event) {
-    event.preventDefault()
-    if (!title.trim()) return
-    setTasks(current => [...current, {
-      id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
-      title: title.trim(), category, priority, time, done: false
-    }])
-    setTitle('')
-    setShowForm(false)
-  }
-
-  function toggleTask(id) {
-    setTasks(current => current.map(task => task.id === id ? { ...task, done: !task.done } : task))
-  }
-
-  function deleteTask(id) {
-    setTasks(current => current.filter(task => task.id !== id))
-  }
-
+  const sortedTasks = useMemo(() => [...tasks].sort((a,b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)), [tasks])
+  const todaysTasks = sortedTasks.filter(t => t.date === selectedDate)
+  const completed = todaysTasks.filter(t => t.done).length
+  const pending = todaysTasks.length - completed
+  const progress = todaysTasks.length ? Math.round(completed / todaysTasks.length * 100) : 0
+  const visibleTasks = sortedTasks.filter(t => {
+    if (filter === 'today') return t.date === todayISO()
+    if (filter === 'upcoming') return t.date > todayISO() && !t.done
+    if (filter === 'completed') return t.done
+    if (filter === 'overdue') return t.date < todayISO() && !t.done
+    return true
+  })
   const currentNav = navItems.find(item => item.id === active)
+
+  function openCreate() { setEditingId(null); setForm(emptyForm()); setShowForm(true) }
+  function openEdit(task) {
+    setEditingId(task.id)
+    setForm({ title:task.title, description:task.description || '', date:task.date, start:task.start, end:task.end, category:task.category, priority:task.priority, reminder:!!task.reminder })
+    setShowForm(true)
+  }
+  function saveTask(event) {
+    event.preventDefault()
+    if (!form.title.trim() || form.end <= form.start) return
+    if (editingId) setTasks(current => current.map(t => t.id === editingId ? { ...t, ...form, title:form.title.trim() } : t))
+    else setTasks(current => [...current, { id:globalThis.crypto?.randomUUID?.() || String(Date.now()), ...form, title:form.title.trim(), done:false, createdAt:new Date().toISOString() }])
+    setShowForm(false); setEditingId(null); setForm(emptyForm())
+  }
+  function toggleTask(id) { setTasks(current => current.map(t => t.id === id ? { ...t, done:!t.done } : t)) }
+  function deleteTask(id) { setTasks(current => current.filter(t => t.id !== id)) }
+  function shiftDate(amount) {
+    const d = new Date(selectedDate + 'T12:00:00')
+    d.setDate(d.getDate() + amount)
+    setSelectedDate(`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`)
+  }
 
   return (
     <div className="min-h-screen bg-[#080E1B] text-[#F5F7FF]">
@@ -78,12 +88,7 @@ export default function Dashboard() {
         <a href="/" className="mb-10 font-display text-lg font-bold tracking-[.14em]">THE 25<span className="text-[#C7A66B]">TH</span> HOUR</a>
         <p className="mb-3 px-3 text-[10px] font-semibold uppercase tracking-[.2em] text-[#8995AA]">Workspace</p>
         <nav className="flex-1 space-y-1">
-          {navItems.map(item => {
-            const Icon = item.icon
-            return <button key={item.id} onClick={() => setActive(item.id)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${active === item.id ? 'bg-[#438BFF]/15 text-[#70A8FF]' : 'text-[#8995AA] hover:bg-white/5 hover:text-white'}`}>
-              <Icon size={18}/>{item.label}
-            </button>
-          })}
+          {navItems.map(item => { const Icon = item.icon; return <button key={item.id} onClick={() => setActive(item.id)} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition ${active === item.id ? 'bg-[#438BFF]/15 text-[#70A8FF]' : 'text-[#8995AA] hover:bg-white/5 hover:text-white'}`}><Icon size={18}/>{item.label}</button> })}
         </nav>
         <a href="/" className="flex items-center gap-2 rounded-xl px-3 py-3 text-sm text-[#8995AA] hover:bg-white/5 hover:text-white"><ArrowLeft size={17}/> Back to website</a>
       </aside>
@@ -92,72 +97,75 @@ export default function Dashboard() {
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-white/10 bg-[#080E1B]/90 px-5 backdrop-blur-xl sm:px-8">
           <a href="/" className="font-display text-sm font-bold tracking-widest lg:hidden">THE 25<span className="text-[#C7A66B]">TH</span> HOUR</a>
           <div className="hidden text-sm text-[#8995AA] lg:block">Your personal workspace</div>
-          <div className="flex items-center gap-3">
-            <button aria-label="Notifications" className="rounded-full border border-white/10 p-2 text-[#8995AA]"><Bell size={17}/></button>
-            <div className="grid h-9 w-9 place-items-center rounded-full bg-[#438BFF]/20 text-sm font-semibold text-[#70A8FF]">A</div>
-          </div>
+          <div className="flex items-center gap-3"><span className="hidden text-xs text-[#8995AA] sm:block">Saved on this device</span><div className="grid h-9 w-9 place-items-center rounded-full bg-[#438BFF]/20 text-sm font-semibold text-[#70A8FF]">A</div></div>
         </header>
 
         <main className="mx-auto max-w-6xl p-5 pb-24 sm:p-8">
-          <div className="mb-8 flex items-start justify-between gap-4">
-            <div>
-              <p className="mb-2 text-sm text-[#8995AA]">{dateLabel()}</p>
-              <h1 className="font-display text-3xl font-bold sm:text-4xl">{active === 'overview' ? 'Make today count.' : currentNav?.label}</h1>
-              <p className="mt-2 text-sm text-[#8995AA]">{active === 'overview' ? 'A little progress every day adds up to extraordinary things.' : 'Your personal space to make meaningful progress.'}</p>
-            </div>
-            {(active === 'overview' || active === 'tasks') && <button onClick={() => setShowForm(true)} className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#438BFF] px-4 py-3 text-sm font-semibold text-[#080E1B] transition hover:bg-[#70A8FF]"><Plus size={17}/> <span className="hidden sm:inline">Add task</span></button>}
+          <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
+            <div><p className="mb-2 text-sm text-[#8995AA]">{formatDate(selectedDate)}</p><h1 className="font-display text-3xl font-bold sm:text-4xl">{active === 'overview' ? 'Make today count.' : currentNav?.label}</h1><p className="mt-2 text-sm text-[#8995AA]">{active === 'overview' ? 'A little progress every day adds up to extraordinary things.' : 'Plan your time and make meaningful progress.'}</p></div>
+            {(active === 'overview' || active === 'tasks') && <button onClick={openCreate} className="inline-flex items-center gap-2 rounded-full bg-[#438BFF] px-4 py-3 text-sm font-semibold text-[#080E1B] transition hover:bg-[#70A8FF]"><Plus size={17}/> Add task</button>}
           </div>
 
           {(active === 'overview' || active === 'tasks') && <>
-            {active === 'overview' && <div className="mb-8 grid gap-4 sm:grid-cols-3">
-              <Stat label="Total tasks" value={tasks.length} icon={ListTodo}/>
-              <Stat label="Completed" value={completed} icon={CheckCircle2}/>
-              <Stat label="Still to do" value={pending} icon={Clock3}/>
-            </div>}
-            {active === 'overview' && <section className="mb-8 rounded-2xl border border-white/10 bg-[#111B2E]/70 p-5 sm:p-6">
-              <div className="mb-3 flex items-center justify-between"><div><h2 className="font-display text-lg font-semibold">Today's progress</h2><p className="mt-1 text-sm text-[#8995AA]">{completed} of {tasks.length} tasks completed</p></div><span className="font-display text-2xl font-bold text-[#C7A66B]">{progress}%</span></div>
-              <div className="h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#438BFF] transition-all" style={{width: progress + '%'}}/></div>
-            </section>}
+            {active === 'overview' && <>
+              <div className="mb-8 grid gap-4 sm:grid-cols-3"><Stat label="Tasks today" value={todaysTasks.length} icon={ListTodo}/><Stat label="Completed" value={completed} icon={CheckCircle2}/><Stat label="Pending" value={pending} icon={Clock3}/></div>
+              <section className="mb-8 rounded-2xl border border-white/10 bg-[#111B2E]/70 p-5 sm:p-6">
+                <div className="mb-3 flex items-center justify-between"><div><h2 className="font-display text-lg font-semibold">Daily progress</h2><p className="mt-1 text-sm text-[#8995AA]">{completed} of {todaysTasks.length} tasks completed</p></div><span className="font-display text-2xl font-bold text-[#C7A66B]">{progress}%</span></div>
+                <div className="h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#438BFF] transition-all" style={{width:progress+'%'}}/></div>
+              </section>
+            </>}
             <section className="rounded-2xl border border-white/10 bg-[#111B2E]/50 p-5 sm:p-6">
-              <div className="mb-5 flex items-center justify-between"><div><h2 className="font-display text-xl font-semibold">{active === 'overview' ? "Today's schedule" : 'All tasks'}</h2><p className="mt-1 text-sm text-[#8995AA]">Your tasks stay saved in this browser.</p></div><CalendarDays className="text-[#C7A66B]" size={21}/></div>
-              {sortedTasks.length === 0 ? <div className="rounded-xl border border-dashed border-white/15 px-5 py-12 text-center"><ListTodo className="mx-auto mb-3 text-[#8995AA]" size={28}/><p className="font-medium">Your day is a blank canvas.</p><p className="mt-1 text-sm text-[#8995AA]">Add your first task and start making progress.</p><button onClick={() => setShowForm(true)} className="mt-5 rounded-full border border-[#438BFF]/50 px-4 py-2 text-sm text-[#70A8FF] hover:bg-[#438BFF]/10">Create a task</button></div> :
-                <div className="space-y-2">{sortedTasks.map(task => <div key={task.id} className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[.025] p-3 sm:p-4">
-                  <button aria-label={task.done ? 'Mark incomplete' : 'Mark complete'} onClick={() => toggleTask(task.id)} className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border ${task.done ? 'border-[#438BFF] bg-[#438BFF] text-[#080E1B]' : 'border-white/25 text-transparent hover:border-[#438BFF]'}`}>{task.done && <Check size={14}/>}</button>
-                  <div className="min-w-0 flex-1"><p className={`truncate text-sm font-medium ${task.done ? 'text-[#8995AA] line-through' : ''}`}>{task.title}</p><p className="mt-1 text-xs text-[#8995AA]">{task.category} · {task.priority} priority</p></div>
-                  <span className="text-xs tabular-nums text-[#8995AA]">{task.time}</span>
-                  <button aria-label="Delete task" onClick={() => deleteTask(task.id)} className="rounded-lg p-2 text-[#8995AA] hover:bg-red-400/10 hover:text-red-300"><Trash2 size={16}/></button>
-                </div>)}</div>}
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <div><h2 className="font-display text-xl font-semibold">{active === 'overview' ? 'Daily timeline' : 'Task manager'}</h2><p className="mt-1 text-sm text-[#8995AA]">{active === 'overview' ? 'Your selected day, arranged by start time.' : 'Create, edit, filter and complete your tasks.'}</p></div>
+                <div className="flex items-center gap-2"><button onClick={() => shiftDate(-1)} aria-label="Previous day" className="rounded-lg border border-white/10 p-2 hover:bg-white/5"><ChevronLeft size={17}/></button><input aria-label="Choose date" type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} className="min-w-0 rounded-lg border border-white/10 bg-[#080E1B] px-2 py-2 text-xs text-[#F5F7FF]"/><button onClick={() => shiftDate(1)} aria-label="Next day" className="rounded-lg border border-white/10 p-2 hover:bg-white/5"><ChevronRight size={17}/></button></div>
+              </div>
+              {active === 'tasks' && <div className="mb-5 flex flex-wrap gap-2">{[['all','All'],['today','Today'],['upcoming','Upcoming'],['completed','Completed'],['overdue','Overdue']].map(([id,label]) => <button key={id} onClick={() => setFilter(id)} className={`rounded-full px-3 py-2 text-xs transition ${filter===id ? 'bg-[#438BFF]/20 text-[#70A8FF]' : 'border border-white/10 text-[#8995AA] hover:text-white'}`}>{label}</button>)}</div>}
+              {active === 'overview' ? <TaskList tasks={todaysTasks} onToggle={toggleTask} onEdit={openEdit} onDelete={deleteTask} empty="Nothing scheduled for this day yet. Add a task to shape your day."/> : <TaskList tasks={visibleTasks} onToggle={toggleTask} onEdit={openEdit} onDelete={deleteTask} empty="No tasks match this view. Add a task to get started."/>}
             </section>
+            {active === 'overview' && <div className="mt-6 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl border border-white/10 bg-[#111B2E]/50 p-5"><div className="mb-2 flex items-center gap-2 text-[#C7A66B]"><CalendarCheck size={18}/><span className="text-sm font-semibold">Plan your day</span></div><p className="text-sm text-[#8995AA]">Use My Day to review upcoming tasks, adjust your schedule and keep priorities visible.</p><button onClick={() => setActive('tasks')} className="mt-4 text-sm text-[#70A8FF] hover:text-white">Open task manager →</button></div><div className="rounded-2xl border border-white/10 bg-[#111B2E]/50 p-5"><div className="mb-2 flex items-center gap-2 text-[#C7A66B]"><AlarmClock size={18}/><span className="text-sm font-semibold">25th Hour plan</span></div><p className="text-sm text-[#8995AA]">{extra.enabled ? `Your focus intention: ${extra.goal}` : 'Reserve a symbolic 60-minute focus block for a personal goal.'}</p><button onClick={() => setActive('extra')} className="mt-4 text-sm text-[#70A8FF] hover:text-white">Manage extra hour →</button></div></div>}
           </>}
 
           {active === 'extra' && <section className="max-w-2xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-6 sm:p-8">
             <div className="mb-5 flex items-center gap-3"><Clock3 className="text-[#C7A66B]" size={25}/><h2 className="font-display text-xl font-semibold">Your optional 25th Hour</h2></div>
-            <p className="mb-6 text-sm leading-relaxed text-[#8995AA]">Set aside a symbolic 60-minute focus block for something meaningful. This is a planning concept, not an actual extra hour added to the day.</p>
-            <label className="flex items-center justify-between rounded-xl border border-white/10 p-4"><span className="text-sm font-medium">Enable my 25th Hour plan</span><input type="checkbox" checked={extraEnabled} onChange={e => setExtraEnabled(e.target.checked)} className="h-5 w-5 accent-[#438BFF]"/></label>
-            {extraEnabled && <div className="mt-5"><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="extra-goal">What will you focus on?</label><input id="extra-goal" value={extraGoal} onChange={e => setExtraGoal(e.target.value)} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm outline-none focus:border-[#438BFF]"/><p className="mt-3 text-sm text-[#C7A66B]">60 minutes reserved for: {extraGoal || 'Your chosen goal'}</p></div>}
+            <p className="mb-6 text-sm leading-relaxed text-[#8995AA]">Set aside a symbolic 60-minute focus block for something meaningful. This is a planning concept, not an actual extra hour added to the day. Keep it separate from your real-world schedule.</p>
+            <label className="flex items-center justify-between rounded-xl border border-white/10 p-4"><span className="text-sm font-medium">Enable my 25th Hour plan</span><input type="checkbox" checked={extra.enabled} onChange={e => setExtra(v => ({...v,enabled:e.target.checked}))} className="h-5 w-5 accent-[#438BFF]"/></label>
+            {extra.enabled && <div className="mt-5"><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="extra-goal">What will you focus on?</label><input id="extra-goal" value={extra.goal} onChange={e => setExtra(v => ({...v,goal:e.target.value}))} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm outline-none focus:border-[#438BFF]"/><p className="mt-3 text-sm text-[#C7A66B]">60-minute intention: {extra.goal || 'Your chosen goal'}</p></div>}
           </section>}
 
-          {['aria','learning','dreams','progress','settings'].includes(active) && <section className="max-w-2xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-7 sm:p-10"><Sparkles className="mb-4 text-[#C7A66B]" size={30}/><h2 className="font-display text-2xl font-semibold">{currentNav?.label} is coming next.</h2><p className="mt-3 text-sm leading-relaxed text-[#8995AA]">This workspace section is part of the product plan. We're building the core planner first, then we'll connect ARIA, learning roadmaps and dream progress.</p></section>}
+          {['aria','learning','dreams','progress','settings'].includes(active) && <section className="max-w-2xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-7 sm:p-10"><Sparkles className="mb-4 text-[#C7A66B]" size={30}/><h2 className="font-display text-2xl font-semibold">{currentNav?.label} is coming next.</h2><p className="mt-3 text-sm leading-relaxed text-[#8995AA]">This workspace section is part of the product plan. The time manager is being built first, followed by ARIA, learning roadmaps and dream progress.</p></section>}
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-white/10 bg-[#0B1425]/95 px-1 py-2 backdrop-blur-xl lg:hidden">
-        {navItems.slice(0, 5).map(item => { const Icon = item.icon; return <button key={item.id} onClick={() => setActive(item.id)} aria-label={item.label} className={`flex min-w-0 flex-col items-center gap-1 px-2 py-1 text-[10px] ${active === item.id ? 'text-[#70A8FF]' : 'text-[#8995AA]'}`}><Icon size={19}/><span className="max-w-16 truncate">{item.label}</span></button> })}
-      </nav>
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-white/10 bg-[#0B1425]/95 px-1 py-2 backdrop-blur-xl lg:hidden">{navItems.slice(0,5).map(item => {const Icon=item.icon;return <button key={item.id} onClick={()=>setActive(item.id)} aria-label={item.label} className={`flex min-w-0 flex-col items-center gap-1 px-2 py-1 text-[10px] ${active===item.id?'text-[#70A8FF]':'text-[#8995AA]'}`}><Icon size={19}/><span className="max-w-16 truncate">{item.label}</span></button>})}</nav>
 
-      {showForm && <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onMouseDown={e => { if (e.target === e.currentTarget) setShowForm(false) }}>
-        <form onSubmit={addTask} className="w-full max-w-md rounded-2xl border border-white/10 bg-[#111B2E] p-6 shadow-2xl">
-          <div className="mb-5 flex items-center justify-between"><h2 className="font-display text-xl font-semibold">Create a task</h2><button type="button" onClick={() => setShowForm(false)} aria-label="Close" className="rounded-lg p-2 text-[#8995AA] hover:bg-white/5"><X size={18}/></button></div>
-          <label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-title">Task name</label><input id="task-title" autoFocus required value={title} onChange={e => setTitle(e.target.value)} placeholder="What do you want to get done?" className="mb-4 w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm outline-none focus:border-[#438BFF]"/>
-          <div className="mb-4 grid grid-cols-2 gap-3"><div><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-category">Category</label><select id="task-category" value={category} onChange={e => setCategory(e.target.value)} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-3 py-3 text-sm">{categories.map(c => <option key={c}>{c}</option>)}</select></div><div><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-priority">Priority</label><select id="task-priority" value={priority} onChange={e => setPriority(e.target.value)} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-3 py-3 text-sm">{['Low','Medium','High'].map(p => <option key={p}>{p}</option>)}</select></div></div>
-          <label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-time">Start time</label><input id="task-time" type="time" value={time} onChange={e => setTime(e.target.value)} className="mb-6 w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm"/>
-          <div className="flex gap-3"><button type="button" onClick={() => setShowForm(false)} className="flex-1 rounded-full border border-white/15 px-4 py-3 text-sm">Cancel</button><button type="submit" className="flex-1 rounded-full bg-[#438BFF] px-4 py-3 text-sm font-semibold text-[#080E1B]">Save task</button></div>
+      {showForm && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4" onMouseDown={e => {if(e.target===e.currentTarget)setShowForm(false)}}>
+        <form onSubmit={saveTask} className="my-6 w-full max-w-lg rounded-2xl border border-white/10 bg-[#111B2E] p-6 shadow-2xl">
+          <div className="mb-5 flex items-center justify-between"><h2 className="font-display text-xl font-semibold">{editingId?'Edit task':'Create a task'}</h2><button type="button" onClick={()=>setShowForm(false)} aria-label="Close" className="rounded-lg p-2 text-[#8995AA] hover:bg-white/5"><X size={18}/></button></div>
+          <label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-title">Task name</label><input id="task-title" autoFocus required value={form.title} onChange={e=>setForm(v=>({...v,title:e.target.value}))} placeholder="What do you want to get done?" className="mb-4 w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm outline-none focus:border-[#438BFF]"/>
+          <label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-description">Description (optional)</label><textarea id="task-description" rows="2" value={form.description} onChange={e=>setForm(v=>({...v,description:e.target.value}))} placeholder="Add a few details..." className="mb-4 w-full resize-y rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm outline-none focus:border-[#438BFF]"/>
+          <div className="mb-4 grid grid-cols-2 gap-3"><div><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-date">Date</label><input id="task-date" type="date" required value={form.date} onChange={e=>setForm(v=>({...v,date:e.target.value}))} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-3 py-3 text-sm"/></div><div><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-category">Category</label><select id="task-category" value={form.category} onChange={e=>setForm(v=>({...v,category:e.target.value}))} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-3 py-3 text-sm">{categories.map(c=><option key={c}>{c}</option>)}</select></div></div>
+          <div className="mb-4 grid grid-cols-2 gap-3"><div><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-start">Start time</label><input id="task-start" type="time" required value={form.start} onChange={e=>setForm(v=>({...v,start:e.target.value}))} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-3 py-3 text-sm"/></div><div><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-end">End time</label><input id="task-end" type="time" required value={form.end} onChange={e=>setForm(v=>({...v,end:e.target.value}))} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-3 py-3 text-sm"/></div></div>
+          <div className="mb-5"><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-priority">Priority</label><select id="task-priority" value={form.priority} onChange={e=>setForm(v=>({...v,priority:e.target.value}))} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-3 py-3 text-sm">{priorities.map(p=><option key={p}>{p}</option>)}</select></div>
+          {form.end<=form.start && <p className="mb-4 text-xs text-red-300">End time must be later than start time.</p>}
+          <label className="mb-6 flex items-center gap-3 text-sm text-[#8995AA]"><input type="checkbox" checked={form.reminder} onChange={e=>setForm(v=>({...v,reminder:e.target.checked}))} className="h-4 w-4 accent-[#438BFF]"/> Remind me while the dashboard is open (reminder scheduling will be added next)</label>
+          <div className="flex gap-3"><button type="button" onClick={()=>setShowForm(false)} className="flex-1 rounded-full border border-white/15 px-4 py-3 text-sm">Cancel</button><button type="submit" disabled={!form.title.trim()||form.end<=form.start} className="flex-1 rounded-full bg-[#438BFF] px-4 py-3 text-sm font-semibold text-[#080E1B] disabled:cursor-not-allowed disabled:opacity-40">{editingId?'Save changes':'Save task'}</button></div>
         </form>
       </div>}
     </div>
   )
 }
 
-function Stat({ label, value, icon: Icon }) {
+function TaskList({tasks,onToggle,onEdit,onDelete,empty}) {
+  if (!tasks.length) return <div className="rounded-xl border border-dashed border-white/15 px-5 py-12 text-center"><ListTodo className="mx-auto mb-3 text-[#8995AA]" size={28}/><p className="font-medium">Your schedule is clear.</p><p className="mt-1 text-sm text-[#8995AA]">{empty}</p></div>
+  return <div className="space-y-2">{tasks.map(task=><div key={task.id} className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[.025] p-3 sm:p-4">
+    <button aria-label={task.done?'Mark incomplete':'Mark complete'} onClick={()=>onToggle(task.id)} className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border ${task.done?'border-[#438BFF] bg-[#438BFF] text-[#080E1B]':'border-white/25 text-transparent hover:border-[#438BFF]'}`}>{task.done&&<Check size={14}/>}</button>
+    <div className="min-w-0 flex-1"><p className={`truncate text-sm font-medium ${task.done?'text-[#8995AA] line-through':''}`}>{task.title}</p>{task.description&&<p className="mt-1 truncate text-xs text-[#8995AA]">{task.description}</p>}<p className="mt-1 text-xs text-[#8995AA]">{task.date===todayISO()?'Today':formatDate(task.date)} · {task.category} · {task.priority} priority</p></div>
+    <span className="hidden whitespace-nowrap text-xs tabular-nums text-[#8995AA] sm:block">{formatTime(task.start)}–{formatTime(task.end)}</span>
+    <button aria-label="Edit task" onClick={()=>onEdit(task)} className="rounded-lg p-2 text-[#8995AA] hover:bg-[#438BFF]/10 hover:text-[#70A8FF]"><Pencil size={15}/></button>
+    <button aria-label="Delete task" onClick={()=>onDelete(task.id)} className="rounded-lg p-2 text-[#8995AA] hover:bg-red-400/10 hover:text-red-300"><Trash2 size={15}/></button>
+  </div>)}</div>
+}
+
+function Stat({label,value,icon:Icon}) {
   return <div className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><div className="mb-4 flex items-center justify-between"><span className="text-sm text-[#8995AA]">{label}</span><Icon size={19} className="text-[#C7A66B]"/></div><p className="font-display text-3xl font-bold">{value}</p></div>
 }
