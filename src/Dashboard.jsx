@@ -3,11 +3,45 @@ import {
   ArrowLeft, Bell, CalendarDays, Check, CheckCircle2, Clock3, LayoutDashboard,
   ListTodo, Plus, Sparkles, Target, Trash2, GraduationCap, ChartNoAxesCombined,
   Settings, X, Pencil, ChevronLeft, ChevronRight, AlarmClock, CalendarCheck,
-  MessageCircle, Mic, Volume2, VolumeX, Send, Bot, User, Sparkle
+  MessageCircle, Mic, Volume2, VolumeX, Send, Bot, User, Sparkle,
+  BookOpen, ExternalLink, Trophy, RotateCcw
 } from 'lucide-react'
 
 const TASKS_KEY = 'the-25th-hour.tasks.v2'
 const EXTRA_KEY = 'the-25th-hour.extra-hour.v1'
+const ROADMAP_KEY = 'the-25th-hour.learning-roadmap.v1'
+const roadmapTemplates = {
+  React: [
+    ['Foundations of the web','Understand HTML, CSS, JavaScript and how the browser builds a page','MDN Web Docs','https://developer.mozilla.org/en-US/docs/Learn'],
+    ['React fundamentals','Build components, pass props and manage state','React Learn','https://react.dev/learn'],
+    ['Build interactive interfaces','Work with forms, events, lists and conditional rendering','React Learn: Describing the UI','https://react.dev/learn/describing-the-ui'],
+    ['Build and publish a project','Create a small app, organise components and deploy it','Vite Guide','https://vite.dev/guide/']
+  ],
+  Python: [
+    ['Python basics','Learn variables, data types, conditions and loops','Python Tutorial','https://docs.python.org/3/tutorial/'],
+    ['Functions and data structures','Practise functions, lists, dictionaries and modules','Python Tutorial: Data Structures','https://docs.python.org/3/tutorial/datastructures.html'],
+    ['Files and problem solving','Work with files, exceptions and small coding problems','Python Tutorial: Input and Output','https://docs.python.org/3/tutorial/inputoutput.html'],
+    ['Build a Python project','Create a command-line tool or a small automation project','Python Beginner Guide','https://wiki.python.org/moin/BeginnersGuide']
+  ],
+  Java: [
+    ['Java foundations','Understand syntax, variables, data types and control flow','Dev.java Learn','https://dev.java/learn/'],
+    ['Object-oriented programming','Practise classes, objects, inheritance and interfaces','Dev.java: Classes and Objects','https://dev.java/learn/classes-objects/'],
+    ['Collections and exceptions','Use collections and handle errors clearly','Dev.java Learn','https://dev.java/learn/'],
+    ['Build a Java application','Create a small console application using OOP','Dev.java Getting Started','https://dev.java/learn/getting-started/']
+  ],
+  'AWS & Cloud': [
+    ['Cloud fundamentals','Understand cloud concepts, regions, availability zones and shared responsibility','AWS Cloud Essentials','https://aws.amazon.com/getting-started/cloud-essentials/'],
+    ['Core AWS services','Explore IAM, EC2 and S3 fundamentals','AWS Skill Builder','https://skillbuilder.aws/'],
+    ['Deploy a simple application','Practise deploying and securing a basic web application','AWS Getting Started','https://aws.amazon.com/getting-started/'],
+    ['Review and demonstrate','Document your architecture and complete a small cloud project','AWS Architecture Center','https://aws.amazon.com/architecture/']
+  ],
+  'Full Stack': [
+    ['Web foundations','Strengthen HTML, CSS, JavaScript and HTTP basics','MDN Learn Web Development','https://developer.mozilla.org/en-US/docs/Learn'],
+    ['Frontend development','Build responsive interfaces with React','React Learn','https://react.dev/learn'],
+    ['Backend and APIs','Learn server-side fundamentals and REST API design','MDN Server-side Web Development','https://developer.mozilla.org/en-US/docs/Learn/Server-side'],
+    ['Database and deployment','Connect a database, deploy your app and document it','The Odin Project','https://www.theodinproject.com/']
+  ]
+}
 const categories = ['Work', 'Education', 'Personal', 'Health', 'Learning', 'Dreams']
 const priorities = ['Low', 'Medium', 'High']
 const navItems = [
@@ -49,9 +83,13 @@ export default function Dashboard() {
   const [voiceEnabled, setVoiceEnabled] = useState(false)
   const [listening, setListening] = useState(false)
   const [ariaBusy, setAriaBusy] = useState(false)
+  const [roadmap, setRoadmap] = useState(() => safeRead(ROADMAP_KEY, null))
+  const [roadmapTrack, setRoadmapTrack] = useState('React')
+  const [roadmapPace, setRoadmapPace] = useState('4 weeks')
 
   useEffect(() => { localStorage.setItem(TASKS_KEY, JSON.stringify(tasks)) }, [tasks])
   useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)) }, [extra])
+  useEffect(() => { if (roadmap) localStorage.setItem(ROADMAP_KEY, JSON.stringify(roadmap)); else localStorage.removeItem(ROADMAP_KEY) }, [roadmap])
 
   const sortedTasks = useMemo(() => [...tasks].sort((a,b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)), [tasks])
   const todaysTasks = sortedTasks.filter(t => t.date === selectedDate)
@@ -67,6 +105,27 @@ export default function Dashboard() {
   })
   const currentNav = navItems.find(item => item.id === active)
 
+  function createRoadmap() {
+    const weeks = Number.parseInt(roadmapPace, 10) || 4
+    const steps = roadmapTemplates[roadmapTrack].map((item,index) => ({
+      id: `${Date.now()}-${index}`, title:item[0], outcome:item[1], resource:item[2], url:item[3],
+      week: Math.min(weeks, Math.floor(index * weeks / roadmapTemplates[roadmapTrack].length) + 1),
+      done:false
+    }))
+    setRoadmap({ track:roadmapTrack, pace:roadmapPace, createdAt:new Date().toISOString(), steps })
+  }
+  function toggleRoadmapStep(id) {
+    setRoadmap(current => current ? ({ ...current, steps:current.steps.map(step => step.id===id ? {...step,done:!step.done} : step) }) : current)
+  }
+  function addRoadmapTask(step) {
+    const date = new Date()
+    date.setDate(date.getDate()+1)
+    const taskDate = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`
+    setTasks(current => [...current, { id:globalThis.crypto?.randomUUID?.() || String(Date.now()), title:`Learn: ${step.title}`, description:step.outcome, date:taskDate, start:'19:00', end:'20:00', category:'Learning', priority:'Medium', reminder:false, done:false, createdAt:new Date().toISOString() }])
+    setActive('tasks')
+    setSelectedDate(taskDate)
+    setFilter('all')
+  }
   function openCreate() { setEditingId(null); setForm(emptyForm()); setShowForm(true) }
   function openEdit(task) {
     setEditingId(task.id)
@@ -215,7 +274,21 @@ export default function Dashboard() {
               <p className="px-1 text-[11px] leading-relaxed text-[#8995AA]">Demo limitation: ARIA currently uses local command logic and your browser's speech features. It is not connected to a live AI service or cloud account. Voice input depends on browser support and permission.</p>
             </div>
           </section>}
-          {['learning','dreams','progress','settings'].includes(active) && <section className="max-w-2xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-7 sm:p-10"><Sparkles className="mb-4 text-[#C7A66B]" size={30}/><h2 className="font-display text-2xl font-semibold">{currentNav?.label} is coming next.</h2><p className="mt-3 text-sm leading-relaxed text-[#8995AA]">This workspace section is part of the product plan. ARIA and the personal time manager are being built first, followed by learning roadmaps and dream progress.</p></section>}
+          {active === 'learning' && <section className="space-y-5">
+            {!roadmap ? <div className="max-w-3xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-6 sm:p-8">
+              <div className="mb-5 flex items-center gap-3"><div className="grid h-12 w-12 place-items-center rounded-xl bg-[#438BFF]/15 text-[#70A8FF]"><GraduationCap size={24}/></div><div><h2 className="font-display text-xl font-semibold">Build your learning roadmap</h2><p className="mt-1 text-sm text-[#8995AA]">Turn a learning goal into a simple, trackable path.</p></div></div>
+              <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="roadmap-track" className="mb-2 block text-sm text-[#8995AA]">What do you want to learn?</label><select id="roadmap-track" value={roadmapTrack} onChange={e=>setRoadmapTrack(e.target.value)} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm">{Object.keys(roadmapTemplates).map(track=><option key={track}>{track}</option>)}</select></div><div><label htmlFor="roadmap-pace" className="mb-2 block text-sm text-[#8995AA]">Target pace</label><select id="roadmap-pace" value={roadmapPace} onChange={e=>setRoadmapPace(e.target.value)} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm">{['2 weeks','4 weeks','6 weeks','8 weeks'].map(pace=><option key={pace}>{pace}</option>)}</select></div></div>
+              <div className="mt-5 rounded-xl border border-white/10 bg-[#080E1B]/60 p-4"><p className="text-sm font-medium">Your roadmap will include</p><ul className="mt-2 space-y-2 text-xs text-[#8995AA]"><li>• Four progressive learning milestones</li><li>• Learning outcomes and free reference resources</li><li>• Progress tracking and task scheduling</li></ul></div>
+              <button onClick={createRoadmap} className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#438BFF] px-5 py-3 text-sm font-semibold text-[#080E1B] hover:bg-[#70A8FF]"><Sparkles size={17}/> Generate my roadmap</button>
+              <p className="mt-4 text-[11px] leading-relaxed text-[#8995AA]">This starter roadmap uses curated templates and public learning resources. It is not generated by a live AI service. Your progress is saved in this browser.</p>
+            </div> : <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5 sm:p-6"><div><p className="text-xs uppercase tracking-wider text-[#C7A66B]">Your learning path · {roadmap.pace}</p><h2 className="mt-1 font-display text-2xl font-semibold">{roadmap.track}</h2><p className="mt-1 text-sm text-[#8995AA]">Small, consistent steps build lasting skills.</p></div><button onClick={()=>setRoadmap(null)} className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-2 text-xs text-[#8995AA] hover:text-white"><RotateCcw size={14}/> Create another</button></div>
+              <div className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><div className="mb-3 flex items-center justify-between"><div><p className="font-semibold">Roadmap progress</p><p className="mt-1 text-xs text-[#8995AA]">{roadmap.steps.filter(s=>s.done).length} of {roadmap.steps.length} milestones completed</p></div><span className="font-display text-2xl font-bold text-[#C7A66B]">{Math.round(roadmap.steps.filter(s=>s.done).length/roadmap.steps.length*100)}%</span></div><div className="h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#438BFF] transition-all" style={{width:`${roadmap.steps.filter(s=>s.done).length/roadmap.steps.length*100}%`}}/></div></div>
+              <div className="grid gap-4 md:grid-cols-2">{roadmap.steps.map((step,index)=><article key={step.id} className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><div className="mb-4 flex items-center justify-between"><span className="rounded-full bg-[#438BFF]/15 px-3 py-1 text-xs text-[#70A8FF]">Week {step.week}</span>{step.done&&<span className="inline-flex items-center gap-1 text-xs text-[#C7A66B]"><Trophy size={14}/> Completed</span>}</div><h3 className="font-display text-lg font-semibold">{index+1}. {step.title}</h3><p className="mt-2 min-h-10 text-sm leading-relaxed text-[#8995AA]">{step.outcome}</p><a href={step.url} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-2 text-sm text-[#70A8FF] hover:text-white"><BookOpen size={15}/>{step.resource}<ExternalLink size={13}/></a><div className="mt-5 flex flex-wrap gap-2"><button onClick={()=>toggleRoadmapStep(step.id)} className={`rounded-full px-3 py-2 text-xs font-medium ${step.done?'border border-white/15 text-[#8995AA]':'bg-[#438BFF] text-[#080E1B]'}`}>{step.done?'Mark incomplete':'Mark complete'}</button><button onClick={()=>addRoadmapTask(step)} className="rounded-full border border-white/15 px-3 py-2 text-xs text-[#8995AA] hover:text-white">Add study task</button></div></article>)}</div>
+              <p className="text-xs text-[#8995AA]">Resources open on their official websites. Milestone progress is stored locally on this device.</p>
+            </div>}
+          </section>}
+          {['dreams','progress','settings'].includes(active) && <section className="max-w-2xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-7 sm:p-10"><Sparkles className="mb-4 text-[#C7A66B]" size={30}/><h2 className="font-display text-2xl font-semibold">{currentNav?.label} is coming next.</h2><p className="mt-3 text-sm leading-relaxed text-[#8995AA]">Your personal time manager, ARIA assistant and learning roadmap are taking shape. Dream tracking and progress insights are next.</p></section>}
         </main>
       </div>
 
