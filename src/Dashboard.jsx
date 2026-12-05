@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft, Bell, CalendarDays, Check, CheckCircle2, Clock3, LayoutDashboard,
   ListTodo, Plus, Sparkles, Target, Trash2, GraduationCap, ChartNoAxesCombined,
-  Settings, X, Pencil, ChevronLeft, ChevronRight, AlarmClock, CalendarCheck
+  Settings, X, Pencil, ChevronLeft, ChevronRight, AlarmClock, CalendarCheck,
+  MessageCircle, Mic, Volume2, VolumeX, Send, Bot, User, Sparkle
 } from 'lucide-react'
 
 const TASKS_KEY = 'the-25th-hour.tasks.v2'
@@ -43,6 +44,11 @@ export default function Dashboard() {
   const [editingId, setEditingId] = useState(null)
   const [showForm, setShowForm] = useState(false)
   const [extra, setExtra] = useState(() => safeRead(EXTRA_KEY, { enabled:false, goal:'Pursue a personal dream' }))
+  const [chat, setChat] = useState([{ role:'assistant', text:"Hi! I'm ARIA — your planning companion. Ask me to plan your day, check your tasks, or add a task. You can also use the microphone where your browser supports voice input." }])
+  const [message, setMessage] = useState('')
+  const [voiceEnabled, setVoiceEnabled] = useState(false)
+  const [listening, setListening] = useState(false)
+  const [ariaBusy, setAriaBusy] = useState(false)
 
   useEffect(() => { localStorage.setItem(TASKS_KEY, JSON.stringify(tasks)) }, [tasks])
   useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)) }, [extra])
@@ -76,6 +82,72 @@ export default function Dashboard() {
   }
   function toggleTask(id) { setTasks(current => current.map(t => t.id === id ? { ...t, done:!t.done } : t)) }
   function deleteTask(id) { setTasks(current => current.filter(t => t.id !== id)) }
+  function speak(text) {
+    if (!voiceEnabled || !('speechSynthesis' in window)) return
+    window.speechSynthesis.cancel()
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.rate = 1
+    window.speechSynthesis.speak(utterance)
+  }
+  function respond(text) {
+    setChat(current => [...current, { role:'assistant', text }])
+    speak(text)
+  }
+  function sendMessage(raw = message) {
+    const text = raw.trim()
+    if (!text || ariaBusy) return
+    setChat(current => [...current, { role:'user', text }])
+    setMessage('')
+    setAriaBusy(true)
+    const lower = text.toLowerCase()
+    let reply = ''
+    if (/\b(plan|schedule).*(day|today)|\b(today|day).*(plan|schedule)/.test(lower)) {
+      const list = sortedTasks.filter(t => t.date === todayISO())
+      if (!list.length) reply = "Your schedule is clear today. Add one important task, then reserve a focused block for it."
+      else reply = `Here is your plan for today: ${list.map((t,i)=>`${i+1}. ${t.title}, ${formatTime(t.start)} to ${formatTime(t.end)}${t.done?' — completed':''}`).join('; ')}. You have ${list.filter(t=>!t.done).length} tasks still pending.`
+    } else if (/\b(task|tasks|todo|to-do).*(today|have|list)|\bwhat.*(today|tasks)/.test(lower)) {
+      const list = sortedTasks.filter(t => t.date === todayISO())
+      reply = list.length ? `You have ${list.length} task(s) today: ${list.map(t=>t.title + (t.done?' (done)':'')).join(', ')}.` : "You don't have any tasks scheduled for today."
+    } else if (/\b(free time|free|available)\b/.test(lower)) {
+      const list = sortedTasks.filter(t => t.date === todayISO() && !t.done)
+      reply = list.length ? `You have ${list.length} pending task(s) today. Your open time depends on the gaps between these scheduled blocks: ${list.map(t=>t.start+'–'+t.end).join(', ')}.` : "Your calendar has no pending tasks today. This is a good opportunity to work on a personal goal."
+    } else {
+      const addMatch = text.match(/^(?:please\s+)?(?:add|create|schedule)\s+(?:a\s+)?(?:task\s+)?(.+?)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm))?$/i)
+      if (addMatch) {
+        const title = addMatch[1].trim().replace(/[.!?]+$/,'')
+        let hour = 9, minute = 0
+        if (addMatch[2]) {
+          hour = Number(addMatch[2]) % 12
+          minute = Number(addMatch[3] || 0)
+          if (addMatch[4].toLowerCase() === 'pm') hour += 12
+        }
+        const start = `${String(hour).padStart(2,'0')}:${String(minute).padStart(2,'0')}`
+        const endHour = (hour + 1) % 24
+        const end = `${String(endHour).padStart(2,'0')}:${String(minute).padStart(2,'0')}`
+        if (title && title.length < 100) {
+          setTasks(current => [...current, { id:globalThis.crypto?.randomUUID?.() || String(Date.now()), title, description:'Added with ARIA', date:todayISO(), start, end, category:'Personal', priority:'Medium', reminder:false, done:false, createdAt:new Date().toISOString() }])
+          reply = `Done — I've added “${title}” to today at ${formatTime(start)}. I set aside one hour; you can edit the duration in My Day.`
+        } else reply = "Please give me a shorter task name so I can add it."
+      } else if (/\b(help|what can you do|commands)\b/.test(lower)) {
+        reply = "I can summarize today's schedule, help you plan your day, show your tasks and add a task. Try: “Plan my day”, “What tasks do I have today?” or “Add a React practice session at 7 pm”."
+      } else {
+        reply = "I can help with your schedule and tasks. Try asking me to plan your day, list today's tasks, or add a task such as “Add reading at 7 pm”."
+      }
+    }
+    window.setTimeout(() => { respond(reply); setAriaBusy(false) }, 250)
+  }
+  function startVoice() {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) { respond("Voice input isn't supported in this browser. You can still type to me here."); return }
+    const recognition = new Recognition()
+    recognition.lang = 'en-IN'
+    recognition.interimResults = false
+    recognition.onstart = () => setListening(true)
+    recognition.onend = () => setListening(false)
+    recognition.onerror = () => { setListening(false); respond("I couldn't catch that. Please try again or type your request.") }
+    recognition.onresult = event => sendMessage(event.results[0][0].transcript)
+    recognition.start()
+  }
   function shiftDate(amount) {
     const d = new Date(selectedDate + 'T12:00:00')
     d.setDate(d.getDate() + amount)
@@ -132,7 +204,18 @@ export default function Dashboard() {
             {extra.enabled && <div className="mt-5"><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="extra-goal">What will you focus on?</label><input id="extra-goal" value={extra.goal} onChange={e => setExtra(v => ({...v,goal:e.target.value}))} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm outline-none focus:border-[#438BFF]"/><p className="mt-3 text-sm text-[#C7A66B]">60-minute intention: {extra.goal || 'Your chosen goal'}</p></div>}
           </section>}
 
-          {['aria','learning','dreams','progress','settings'].includes(active) && <section className="max-w-2xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-7 sm:p-10"><Sparkles className="mb-4 text-[#C7A66B]" size={30}/><h2 className="font-display text-2xl font-semibold">{currentNav?.label} is coming next.</h2><p className="mt-3 text-sm leading-relaxed text-[#8995AA]">This workspace section is part of the product plan. The time manager is being built first, followed by ARIA, learning roadmaps and dream progress.</p></section>}
+          {active === 'aria' && <section className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(260px,.8fr)]">
+            <div className="flex min-h-[560px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#111B2E]/60">
+              <div className="flex items-center justify-between border-b border-white/10 p-5"><div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-[#438BFF]/15 text-[#70A8FF]"><Sparkles size={22}/></div><div><h2 className="font-display text-lg font-semibold">ARIA</h2><p className="text-xs text-[#8995AA]">Adaptive Resource & Intelligent Assistant · Local demo</p></div></div><button onClick={()=>setVoiceEnabled(v=>!v)} aria-label={voiceEnabled?'Turn voice off':'Turn voice on'} className={`rounded-lg border p-2 ${voiceEnabled?'border-[#438BFF]/50 text-[#70A8FF]':'border-white/10 text-[#8995AA]'}`}>{voiceEnabled?<Volume2 size={18}/>:<VolumeX size={18}/>}</button></div>
+              <div className="flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">{chat.map((item,index)=><div key={index} className={`flex gap-3 ${item.role==='user'?'justify-end':''}`}>{item.role==='assistant'&&<div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#438BFF]/15 text-[#70A8FF]"><Bot size={17}/></div>}<div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${item.role==='user'?'bg-[#438BFF] text-[#080E1B]':'border border-white/10 bg-[#080E1B]/70 text-[#DCE4F5]'}`}>{item.text}</div>{item.role==='user'&&<div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/10 text-[#8995AA]"><User size={17}/></div>}</div>)}{ariaBusy&&<p className="pl-11 text-xs text-[#8995AA]">ARIA is thinking…</p>}</div>
+              <form onSubmit={e=>{e.preventDefault();sendMessage()}} className="flex items-center gap-2 border-t border-white/10 p-4"><button type="button" onClick={startVoice} aria-label="Use voice input" className={`rounded-xl border p-3 ${listening?'border-red-400 text-red-300':'border-white/10 text-[#8995AA] hover:text-white'}`}><Mic size={18}/></button><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Ask ARIA or give a task command…" className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm outline-none focus:border-[#438BFF]"/><button type="submit" disabled={!message.trim()||ariaBusy} aria-label="Send message" className="rounded-xl bg-[#438BFF] p-3 text-[#080E1B] disabled:opacity-40"><Send size={18}/></button></form>
+            </div>
+            <div className="space-y-4"><div className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><h3 className="mb-3 font-display font-semibold">Try asking ARIA</h3><div className="space-y-2">{['Plan my day','What tasks do I have today?','Add a React practice session at 7 pm','How much free time do I have?','Help — what can you do?'].map(q=><button key={q} onClick={()=>sendMessage(q)} className="w-full rounded-xl border border-white/10 px-3 py-3 text-left text-xs text-[#8995AA] transition hover:border-[#438BFF]/50 hover:text-white">{q}</button>)}</div></div>
+              <div className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><div className="mb-3 flex items-center gap-2 text-[#C7A66B]"><CalendarDays size={18}/><h3 className="font-display font-semibold text-[#F5F7FF]">Today's snapshot</h3></div><p className="text-3xl font-bold">{sortedTasks.filter(t=>t.date===todayISO()&&!t.done).length}<span className="ml-2 text-sm font-normal text-[#8995AA]">pending tasks</span></p><p className="mt-2 text-xs leading-relaxed text-[#8995AA]">ARIA uses the tasks saved in this browser to answer schedule questions.</p></div>
+              <p className="px-1 text-[11px] leading-relaxed text-[#8995AA]">Demo limitation: ARIA currently uses local command logic and your browser's speech features. It is not connected to a live AI service or cloud account. Voice input depends on browser support and permission.</p>
+            </div>
+          </section>}
+          {['learning','dreams','progress','settings'].includes(active) && <section className="max-w-2xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-7 sm:p-10"><Sparkles className="mb-4 text-[#C7A66B]" size={30}/><h2 className="font-display text-2xl font-semibold">{currentNav?.label} is coming next.</h2><p className="mt-3 text-sm leading-relaxed text-[#8995AA]">This workspace section is part of the product plan. ARIA and the personal time manager are being built first, followed by learning roadmaps and dream progress.</p></section>}
         </main>
       </div>
 
