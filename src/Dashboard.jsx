@@ -11,6 +11,8 @@ const TASKS_KEY = 'the-25th-hour.tasks.v2'
 const EXTRA_KEY = 'the-25th-hour.extra-hour.v1'
 const ROADMAP_KEY = 'the-25th-hour.learning-roadmap.v1'
 const DREAMS_KEY = 'the-25th-hour.dreams.v1'
+const SETTINGS_KEY = 'the-25th-hour.settings.v1'
+const FIRED_REMINDERS_KEY = 'the-25th-hour.fired-reminders.v1'
 const roadmapTemplates = {
   React: [
     ['Foundations of the web','Understand HTML, CSS, JavaScript and how the browser builds a page','MDN Web Docs','https://developer.mozilla.org/en-US/docs/Learn'],
@@ -90,11 +92,46 @@ export default function Dashboard() {
   const [dreams, setDreams] = useState(() => safeRead(DREAMS_KEY, []))
   const [dreamForm, setDreamForm] = useState({ title:'', description:'', targetDate:'', milestones:'' })
   const [showDreamForm, setShowDreamForm] = useState(false)
+  const [settings, setSettings] = useState(() => safeRead(SETTINGS_KEY, { notificationsEnabled:false }))
+  const [notificationPermission, setNotificationPermission] = useState(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
 
   useEffect(() => { localStorage.setItem(TASKS_KEY, JSON.stringify(tasks)) }, [tasks])
   useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)) }, [extra])
   useEffect(() => { if (roadmap) localStorage.setItem(ROADMAP_KEY, JSON.stringify(roadmap)); else localStorage.removeItem(ROADMAP_KEY) }, [roadmap])
   useEffect(() => { localStorage.setItem(DREAMS_KEY, JSON.stringify(dreams)) }, [dreams])
+  useEffect(() => { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)) }, [settings])
+
+  useEffect(() => {
+    if (!settings.notificationsEnabled || notificationPermission !== 'granted') return
+    const checkReminders = () => {
+      const now = new Date()
+      const today = todayISO()
+      const fired = safeRead(FIRED_REMINDERS_KEY, [])
+      const firedSet = new Set(fired)
+      const newlyFired = []
+      tasks.forEach(task => {
+        if (!task.reminder || task.done || task.date !== today || firedSet.has(task.id)) return
+        const [hour, minute] = task.start.split(':').map(Number)
+        const due = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute)
+        const elapsed = now.getTime() - due.getTime()
+        if (elapsed >= 0 && elapsed < 5 * 60 * 1000) {
+          try {
+            new Notification('The 25th Hour · Task reminder', {
+              body: `${task.title} is scheduled to start now.`,
+              tag: `25th-hour-${task.id}`
+            })
+            newlyFired.push(task.id)
+          } catch (error) {
+            console.warn('Could not show task notification:', error)
+          }
+        }
+      })
+      if (newlyFired.length) localStorage.setItem(FIRED_REMINDERS_KEY, JSON.stringify([...fired, ...newlyFired]))
+    }
+    checkReminders()
+    const timer = window.setInterval(checkReminders, 20000)
+    return () => window.clearInterval(timer)
+  }, [tasks, settings.notificationsEnabled, notificationPermission])
 
   const sortedTasks = useMemo(() => [...tasks].sort((a,b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)), [tasks])
   const todaysTasks = sortedTasks.filter(t => t.date === selectedDate)
@@ -110,6 +147,15 @@ export default function Dashboard() {
   })
   const currentNav = navItems.find(item => item.id === active)
 
+  async function enableNotifications() {
+    if (!('Notification' in window)) {
+      setNotificationPermission('unsupported')
+      return
+    }
+    const permission = await Notification.requestPermission()
+    setNotificationPermission(permission)
+    setSettings(current => ({...current, notificationsEnabled:permission==='granted'}))
+  }
   function saveDream(event) {
     event.preventDefault()
     if (!dreamForm.title.trim()) return
@@ -321,7 +367,15 @@ export default function Dashboard() {
               <section className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><h3 className="font-display text-lg font-semibold">Learning progress</h3><p className="mt-1 text-xs text-[#8995AA]">{roadmap?roadmap.track:'No active roadmap yet'}</p>{roadmap?<><div className="my-5 flex items-end gap-3"><span className="font-display text-4xl font-bold text-[#C7A66B]">{Math.round(roadmap.steps.filter(s=>s.done).length/roadmap.steps.length*100)}%</span><span className="pb-1 text-xs text-[#8995AA]">{roadmap.steps.filter(s=>s.done).length} of {roadmap.steps.length} milestones</span></div><div className="h-3 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#438BFF]" style={{width:(roadmap.steps.filter(s=>s.done).length/roadmap.steps.length*100)+'%'}}/></div></>:<button onClick={()=>setActive('learning')} className="mt-5 text-sm text-[#70A8FF]">Create a learning roadmap →</button>}</section></div>
             <section className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><h3 className="mb-4 font-display text-lg font-semibold">Dream progress</h3>{dreams.length?<div className="space-y-4">{dreams.map(dream=>{const total=dream.milestones.length;const done=dream.milestones.filter(m=>m.done).length;return <div key={dream.id}><div className="mb-2 flex justify-between gap-3 text-sm"><span className="truncate">{dream.title}</span><span className="text-[#8995AA]">{total?Math.round(done/total*100):0}%</span></div><div className="h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#C7A66B]" style={{width:(total?done/total*100:0)+'%'}}/></div></div>})}</div>:<p className="text-sm text-[#8995AA]">Your dream milestones will appear here once you add a dream.</p>}</section>
           </section>}
-          {active === 'settings' && <section className="max-w-2xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-7 sm:p-10"><Settings className="mb-4 text-[#C7A66B]" size={30}/><h2 className="font-display text-2xl font-semibold">Workspace settings</h2><p className="mt-3 text-sm leading-relaxed text-[#8995AA]">Your tasks, learning roadmap and dreams are currently saved locally in this browser. Cloud sync and account settings are not connected in this demo.</p><div className="mt-5 rounded-xl border border-white/10 p-4"><p className="text-sm font-medium">Your local workspace</p><p className="mt-2 text-xs text-[#8995AA]">{tasks.length} tasks · {dreams.length} dreams · {roadmap?'1 learning roadmap':'No learning roadmap'}</p></div></section>}
+          {active === 'settings' && <section className="max-w-2xl space-y-5">
+            <div className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-6 sm:p-8"><div className="mb-2 flex items-center gap-3"><Settings className="text-[#C7A66B]" size={25}/><h2 className="font-display text-xl font-semibold">Workspace settings</h2></div><p className="text-sm text-[#8995AA]">Choose how your workspace keeps you informed.</p>
+              <div className="mt-6 rounded-xl border border-white/10 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium">Browser task notifications</p><p className="mt-1 text-xs text-[#8995AA]">Show a notification when a task with a reminder reaches its start time.</p></div><span className="rounded-full border border-white/10 px-3 py-1 text-xs text-[#8995AA]">{notificationPermission==='granted'?'Permission granted':notificationPermission==='denied'?'Permission blocked':notificationPermission==='unsupported'?'Not supported':'Permission not requested'}</span></div>
+                <div className="mt-4 flex flex-wrap items-center gap-3">{notificationPermission==='granted' ? <label className="flex items-center gap-3 text-sm text-[#DCE4F5]"><input type="checkbox" checked={settings.notificationsEnabled} onChange={e=>setSettings(v=>({...v,notificationsEnabled:e.target.checked}))} className="h-4 w-4 accent-[#438BFF]"/> Enable task notifications</label> : <button onClick={enableNotifications} disabled={notificationPermission==='denied'||notificationPermission==='unsupported'} className="rounded-full bg-[#438BFF] px-4 py-2 text-xs font-semibold text-[#080E1B] disabled:cursor-not-allowed disabled:opacity-40">{notificationPermission==='denied'?'Allow notifications in browser settings':'Enable browser notifications'}</button>}</div>
+                <p className="mt-3 text-[11px] leading-relaxed text-[#8995AA]">Reminders run only while this dashboard is open. Browser permission is required; background browser throttling may delay delivery. They are not guaranteed when the browser is closed.</p>
+              </div>
+              <div className="mt-4 rounded-xl border border-white/10 p-4"><p className="text-sm font-medium">Local workspace data</p><p className="mt-2 text-xs text-[#8995AA]">{tasks.length} tasks · {dreams.length} dreams · {roadmap?'1 learning roadmap':'No learning roadmap'}</p><p className="mt-2 text-xs text-[#8995AA]">Your data is saved in this browser. Cloud sync and account settings are not connected in this demo.</p></div>
+            </div>
+          </section>}
 
           {showDreamForm && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4"><form onSubmit={saveDream} className="my-6 w-full max-w-lg rounded-2xl border border-white/10 bg-[#111B2E] p-6 shadow-2xl"><div className="mb-5 flex items-center justify-between"><h2 className="font-display text-xl font-semibold">Add a dream</h2><button type="button" onClick={()=>setShowDreamForm(false)} aria-label="Close" className="rounded-lg p-2 text-[#8995AA] hover:bg-white/5"><X size={18}/></button></div><label htmlFor="dream-title" className="mb-2 block text-sm text-[#8995AA]">Dream or goal</label><input id="dream-title" required value={dreamForm.title} onChange={e=>setDreamForm(v=>({...v,title:e.target.value}))} placeholder="What do you want to achieve?" className="mb-4 w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm outline-none focus:border-[#438BFF]"/><label htmlFor="dream-description" className="mb-2 block text-sm text-[#8995AA]">Why does it matter? (optional)</label><textarea id="dream-description" rows="2" value={dreamForm.description} onChange={e=>setDreamForm(v=>({...v,description:e.target.value}))} placeholder="Write a short reminder to yourself..." className="mb-4 w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm"/><label htmlFor="dream-date" className="mb-2 block text-sm text-[#8995AA]">Target date (optional)</label><input id="dream-date" type="date" min={todayISO()} value={dreamForm.targetDate} onChange={e=>setDreamForm(v=>({...v,targetDate:e.target.value}))} className="mb-4 w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm"/><label htmlFor="dream-milestones" className="mb-2 block text-sm text-[#8995AA]">Milestones (one per line)</label><textarea id="dream-milestones" rows="4" value={dreamForm.milestones} onChange={e=>setDreamForm(v=>({...v,milestones:e.target.value}))} placeholder={'Research the goal\\nCreate a weekly plan\\nComplete the first step'} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm"/><div className="mt-5 flex gap-3"><button type="button" onClick={()=>setShowDreamForm(false)} className="flex-1 rounded-full border border-white/15 px-4 py-3 text-sm">Cancel</button><button type="submit" disabled={!dreamForm.title.trim()} className="flex-1 rounded-full bg-[#438BFF] px-4 py-3 text-sm font-semibold text-[#080E1B] disabled:opacity-40">Save dream</button></div></form></div>}
         </main>
@@ -338,7 +392,7 @@ export default function Dashboard() {
           <div className="mb-4 grid grid-cols-2 gap-3"><div><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-start">Start time</label><input id="task-start" type="time" required value={form.start} onChange={e=>setForm(v=>({...v,start:e.target.value}))} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-3 py-3 text-sm"/></div><div><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-end">End time</label><input id="task-end" type="time" required value={form.end} onChange={e=>setForm(v=>({...v,end:e.target.value}))} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-3 py-3 text-sm"/></div></div>
           <div className="mb-5"><label className="mb-2 block text-sm text-[#8995AA]" htmlFor="task-priority">Priority</label><select id="task-priority" value={form.priority} onChange={e=>setForm(v=>({...v,priority:e.target.value}))} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-3 py-3 text-sm">{priorities.map(p=><option key={p}>{p}</option>)}</select></div>
           {form.end<=form.start && <p className="mb-4 text-xs text-red-300">End time must be later than start time.</p>}
-          <label className="mb-6 flex items-center gap-3 text-sm text-[#8995AA]"><input type="checkbox" checked={form.reminder} onChange={e=>setForm(v=>({...v,reminder:e.target.checked}))} className="h-4 w-4 accent-[#438BFF]"/> Remind me while the dashboard is open (reminder scheduling will be added next)</label>
+          <label className="mb-6 flex items-center gap-3 text-sm text-[#8995AA]"><input type="checkbox" checked={form.reminder} onChange={e=>setForm(v=>({...v,reminder:e.target.checked}))} className="h-4 w-4 accent-[#438BFF]"/> Notify me at the task start time (enable notifications in Settings)</label>
           <div className="flex gap-3"><button type="button" onClick={()=>setShowForm(false)} className="flex-1 rounded-full border border-white/15 px-4 py-3 text-sm">Cancel</button><button type="submit" disabled={!form.title.trim()||form.end<=form.start} className="flex-1 rounded-full bg-[#438BFF] px-4 py-3 text-sm font-semibold text-[#080E1B] disabled:cursor-not-allowed disabled:opacity-40">{editingId?'Save changes':'Save task'}</button></div>
         </form>
       </div>}
