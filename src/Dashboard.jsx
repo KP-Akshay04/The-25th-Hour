@@ -113,7 +113,7 @@ export default function Dashboard() {
   function saveDream(event) {
     event.preventDefault()
     if (!dreamForm.title.trim()) return
-    const milestones = dreamForm.milestones.split('\\n').map(item=>item.trim()).filter(Boolean).map((title,index)=>({id:`${Date.now()}-${index}`,title,done:false}))
+    const milestones = dreamForm.milestones.split(/\r?\n/).map(item=>item.trim()).filter(Boolean).map((title,index)=>({id:`${Date.now()}-${index}`,title,done:false}))
     setDreams(current=>[...current,{id:globalThis.crypto?.randomUUID?.()||String(Date.now()),title:dreamForm.title.trim(),description:dreamForm.description.trim(),targetDate:dreamForm.targetDate,milestones,createdAt:new Date().toISOString()}])
     setDreamForm({title:'',description:'',targetDate:'',milestones:''})
     setShowDreamForm(false)
