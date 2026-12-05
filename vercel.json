@@ -1,1 +1,8 @@
-{ "buildCommand": "npm run build", "outputDirectory": "dist" }
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/dashboard", "destination": "/" },
+    { "source": "/dashboard/:path*", "destination": "/" }
+  ]
+}
