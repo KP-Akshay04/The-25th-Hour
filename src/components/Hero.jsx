@@ -16,7 +16,7 @@ export default function Hero() {
             Imagine having 60 extra minutes every day. More time to dream, create, explore and become who you always wanted to be.
           </motion.p>
           <motion.div {...t(3.45)} className="mt-9 flex flex-col gap-3 sm:flex-row sm:justify-center lg:justify-start">
-            <a href="#experience" className="btn btn-primary">Discover Your Extra Hour</a>
+            <a href="/dashboard" className="btn btn-primary">Enter Your 25th Hour</a>
             <a href="#concept" className="btn btn-ghost">Explore the Concept</a>
           </motion.div>
         </div>
