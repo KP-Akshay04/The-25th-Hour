@@ -4,12 +4,13 @@ import {
   ListTodo, Plus, Sparkles, Target, Trash2, GraduationCap, ChartNoAxesCombined,
   Settings, X, Pencil, ChevronLeft, ChevronRight, AlarmClock, CalendarCheck,
   MessageCircle, Mic, Volume2, VolumeX, Send, Bot, User, Sparkle,
-  BookOpen, ExternalLink, Trophy, RotateCcw
+  BookOpen, ExternalLink, Trophy, RotateCcw, Flag, PlusCircle, CalendarRange
 } from 'lucide-react'
 
 const TASKS_KEY = 'the-25th-hour.tasks.v2'
 const EXTRA_KEY = 'the-25th-hour.extra-hour.v1'
 const ROADMAP_KEY = 'the-25th-hour.learning-roadmap.v1'
+const DREAMS_KEY = 'the-25th-hour.dreams.v1'
 const roadmapTemplates = {
   React: [
     ['Foundations of the web','Understand HTML, CSS, JavaScript and how the browser builds a page','MDN Web Docs','https://developer.mozilla.org/en-US/docs/Learn'],
@@ -86,10 +87,14 @@ export default function Dashboard() {
   const [roadmap, setRoadmap] = useState(() => safeRead(ROADMAP_KEY, null))
   const [roadmapTrack, setRoadmapTrack] = useState('React')
   const [roadmapPace, setRoadmapPace] = useState('4 weeks')
+  const [dreams, setDreams] = useState(() => safeRead(DREAMS_KEY, []))
+  const [dreamForm, setDreamForm] = useState({ title:'', description:'', targetDate:'', milestones:'' })
+  const [showDreamForm, setShowDreamForm] = useState(false)
 
   useEffect(() => { localStorage.setItem(TASKS_KEY, JSON.stringify(tasks)) }, [tasks])
   useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)) }, [extra])
   useEffect(() => { if (roadmap) localStorage.setItem(ROADMAP_KEY, JSON.stringify(roadmap)); else localStorage.removeItem(ROADMAP_KEY) }, [roadmap])
+  useEffect(() => { localStorage.setItem(DREAMS_KEY, JSON.stringify(dreams)) }, [dreams])
 
   const sortedTasks = useMemo(() => [...tasks].sort((a,b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)), [tasks])
   const todaysTasks = sortedTasks.filter(t => t.date === selectedDate)
@@ -105,6 +110,18 @@ export default function Dashboard() {
   })
   const currentNav = navItems.find(item => item.id === active)
 
+  function saveDream(event) {
+    event.preventDefault()
+    if (!dreamForm.title.trim()) return
+    const milestones = dreamForm.milestones.split('\\n').map(item=>item.trim()).filter(Boolean).map((title,index)=>({id:`${Date.now()}-${index}`,title,done:false}))
+    setDreams(current=>[...current,{id:globalThis.crypto?.randomUUID?.()||String(Date.now()),title:dreamForm.title.trim(),description:dreamForm.description.trim(),targetDate:dreamForm.targetDate,milestones,createdAt:new Date().toISOString()}])
+    setDreamForm({title:'',description:'',targetDate:'',milestones:''})
+    setShowDreamForm(false)
+  }
+  function toggleDreamMilestone(dreamId,milestoneId) {
+    setDreams(current=>current.map(dream=>dream.id===dreamId?{...dream,milestones:dream.milestones.map(m=>m.id===milestoneId?{...m,done:!m.done}:m)}:dream))
+  }
+  function deleteDream(id) { setDreams(current=>current.filter(dream=>dream.id!==id)) }
   function createRoadmap() {
     const weeks = Number.parseInt(roadmapPace, 10) || 4
     const steps = roadmapTemplates[roadmapTrack].map((item,index) => ({
@@ -288,7 +305,25 @@ export default function Dashboard() {
               <p className="text-xs text-[#8995AA]">Resources open on their official websites. Milestone progress is stored locally on this device.</p>
             </div>}
           </section>}
-          {['dreams','progress','settings'].includes(active) && <section className="max-w-2xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-7 sm:p-10"><Sparkles className="mb-4 text-[#C7A66B]" size={30}/><h2 className="font-display text-2xl font-semibold">{currentNav?.label} is coming next.</h2><p className="mt-3 text-sm leading-relaxed text-[#8995AA]">Your personal time manager, ARIA assistant and learning roadmap are taking shape. Dream tracking and progress insights are next.</p></section>}
+          {active === 'dreams' && <section className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-display text-xl font-semibold">Make room for what matters.</h2><p className="mt-1 text-sm text-[#8995AA]">Turn your biggest ambitions into milestones you can complete.</p></div><button onClick={()=>setShowDreamForm(true)} className="inline-flex items-center gap-2 rounded-full bg-[#438BFF] px-4 py-3 text-sm font-semibold text-[#080E1B]"><Plus size={16}/> Add a dream</button></div>
+            {dreams.length===0 ? <div className="max-w-2xl rounded-2xl border border-dashed border-white/15 bg-[#111B2E]/40 px-6 py-12 text-center"><Target size={32} className="mx-auto mb-3 text-[#C7A66B]"/><h3 className="font-display text-xl font-semibold">Your next chapter starts here.</h3><p className="mx-auto mt-2 max-w-md text-sm text-[#8995AA]">Add a dream, define a few milestones and track the progress you make over time.</p><button onClick={()=>setShowDreamForm(true)} className="mt-5 rounded-full border border-white/15 px-4 py-2 text-sm hover:border-[#438BFF]">Create your first dream</button></div> :
+              <div className="grid gap-4 md:grid-cols-2">{dreams.map(dream=>{const done=dream.milestones.filter(m=>m.done).length;const total=dream.milestones.length;const percent=total?Math.round(done/total*100):0;return <article key={dream.id} className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="mb-2 text-xs uppercase tracking-wider text-[#C7A66B]">Personal dream</p><h3 className="font-display text-xl font-semibold">{dream.title}</h3>{dream.description&&<p className="mt-2 text-sm text-[#8995AA]">{dream.description}</p>}</div><button onClick={()=>deleteDream(dream.id)} aria-label="Delete dream" className="rounded-lg p-2 text-[#8995AA] hover:bg-red-400/10 hover:text-red-300"><Trash2 size={16}/></button></div>
+                {dream.targetDate&&<p className="mt-4 flex items-center gap-2 text-xs text-[#8995AA]"><CalendarRange size={14}/> Target: {formatDate(dream.targetDate)}</p>}
+                <div className="mt-5 flex items-center justify-between text-xs"><span className="text-[#8995AA]">{done} of {total} milestones completed</span><span className="font-semibold text-[#C7A66B]">{percent}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#438BFF]" style={{width:percent+'%'}}/></div>
+                {total>0&&<div className="mt-5 space-y-3">{dream.milestones.map(m=><label key={m.id} className="flex cursor-pointer items-start gap-3 text-sm"><input type="checkbox" checked={m.done} onChange={()=>toggleDreamMilestone(dream.id,m.id)} className="mt-0.5 h-4 w-4 accent-[#438BFF]"/><span className={m.done?'text-[#8995AA] line-through':'text-[#DCE4F5]'}>{m.title}</span></label>)}</div>}
+              </article>})}</div>}
+          </section>}
+          {active === 'progress' && <section className="space-y-5">
+            <div><h2 className="font-display text-xl font-semibold">Your progress, at a glance.</h2><p className="mt-1 text-sm text-[#8995AA]">A clearer picture of the effort you're putting in.</p></div>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Stat label="Total tasks" value={tasks.length} icon={ListTodo}/><Stat label="Tasks completed" value={tasks.filter(t=>t.done).length} icon={CheckCircle2}/><Stat label="Dreams in progress" value={dreams.length} icon={Target}/><Stat label="Learning milestones" value={roadmap?roadmap.steps.filter(s=>s.done).length+'/'+roadmap.steps.length:'0'} icon={GraduationCap}/></div>
+            <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><h3 className="font-display text-lg font-semibold">Task completion</h3><p className="mt-1 text-xs text-[#8995AA]">Across all tasks saved on this device</p><div className="my-5 flex items-end gap-3"><span className="font-display text-4xl font-bold text-[#C7A66B]">{tasks.length?Math.round(tasks.filter(t=>t.done).length/tasks.length*100):0}%</span><span className="pb-1 text-xs text-[#8995AA]">{tasks.filter(t=>t.done).length} completed · {tasks.filter(t=>!t.done).length} remaining</span></div><div className="h-3 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#438BFF]" style={{width:(tasks.length?tasks.filter(t=>t.done).length/tasks.length*100:0)+'%'}}/></div></section>
+              <section className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><h3 className="font-display text-lg font-semibold">Learning progress</h3><p className="mt-1 text-xs text-[#8995AA]">{roadmap?roadmap.track:'No active roadmap yet'}</p>{roadmap?<><div className="my-5 flex items-end gap-3"><span className="font-display text-4xl font-bold text-[#C7A66B]">{Math.round(roadmap.steps.filter(s=>s.done).length/roadmap.steps.length*100)}%</span><span className="pb-1 text-xs text-[#8995AA]">{roadmap.steps.filter(s=>s.done).length} of {roadmap.steps.length} milestones</span></div><div className="h-3 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#438BFF]" style={{width:(roadmap.steps.filter(s=>s.done).length/roadmap.steps.length*100)+'%'}}/></div></>:<button onClick={()=>setActive('learning')} className="mt-5 text-sm text-[#70A8FF]">Create a learning roadmap →</button>}</section></div>
+            <section className="rounded-2xl border border-white/10 bg-[#111B2E]/60 p-5"><h3 className="mb-4 font-display text-lg font-semibold">Dream progress</h3>{dreams.length?<div className="space-y-4">{dreams.map(dream=>{const total=dream.milestones.length;const done=dream.milestones.filter(m=>m.done).length;return <div key={dream.id}><div className="mb-2 flex justify-between gap-3 text-sm"><span className="truncate">{dream.title}</span><span className="text-[#8995AA]">{total?Math.round(done/total*100):0}%</span></div><div className="h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#C7A66B]" style={{width:(total?done/total*100:0)+'%'}}/></div></div>})}</div>:<p className="text-sm text-[#8995AA]">Your dream milestones will appear here once you add a dream.</p>}</section>
+          </section>}
+          {active === 'settings' && <section className="max-w-2xl rounded-2xl border border-white/10 bg-[#111B2E]/60 p-7 sm:p-10"><Settings className="mb-4 text-[#C7A66B]" size={30}/><h2 className="font-display text-2xl font-semibold">Workspace settings</h2><p className="mt-3 text-sm leading-relaxed text-[#8995AA]">Your tasks, learning roadmap and dreams are currently saved locally in this browser. Cloud sync and account settings are not connected in this demo.</p><div className="mt-5 rounded-xl border border-white/10 p-4"><p className="text-sm font-medium">Your local workspace</p><p className="mt-2 text-xs text-[#8995AA]">{tasks.length} tasks · {dreams.length} dreams · {roadmap?'1 learning roadmap':'No learning roadmap'}</p></div></section>}
+
+          {showDreamForm && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4"><form onSubmit={saveDream} className="my-6 w-full max-w-lg rounded-2xl border border-white/10 bg-[#111B2E] p-6 shadow-2xl"><div className="mb-5 flex items-center justify-between"><h2 className="font-display text-xl font-semibold">Add a dream</h2><button type="button" onClick={()=>setShowDreamForm(false)} aria-label="Close" className="rounded-lg p-2 text-[#8995AA] hover:bg-white/5"><X size={18}/></button></div><label htmlFor="dream-title" className="mb-2 block text-sm text-[#8995AA]">Dream or goal</label><input id="dream-title" required value={dreamForm.title} onChange={e=>setDreamForm(v=>({...v,title:e.target.value}))} placeholder="What do you want to achieve?" className="mb-4 w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm outline-none focus:border-[#438BFF]"/><label htmlFor="dream-description" className="mb-2 block text-sm text-[#8995AA]">Why does it matter? (optional)</label><textarea id="dream-description" rows="2" value={dreamForm.description} onChange={e=>setDreamForm(v=>({...v,description:e.target.value}))} placeholder="Write a short reminder to yourself..." className="mb-4 w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm"/><label htmlFor="dream-date" className="mb-2 block text-sm text-[#8995AA]">Target date (optional)</label><input id="dream-date" type="date" min={todayISO()} value={dreamForm.targetDate} onChange={e=>setDreamForm(v=>({...v,targetDate:e.target.value}))} className="mb-4 w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm"/><label htmlFor="dream-milestones" className="mb-2 block text-sm text-[#8995AA]">Milestones (one per line)</label><textarea id="dream-milestones" rows="4" value={dreamForm.milestones} onChange={e=>setDreamForm(v=>({...v,milestones:e.target.value}))} placeholder={'Research the goal\\nCreate a weekly plan\\nComplete the first step'} className="w-full rounded-xl border border-white/10 bg-[#080E1B] px-4 py-3 text-sm"/><div className="mt-5 flex gap-3"><button type="button" onClick={()=>setShowDreamForm(false)} className="flex-1 rounded-full border border-white/15 px-4 py-3 text-sm">Cancel</button><button type="submit" disabled={!dreamForm.title.trim()} className="flex-1 rounded-full bg-[#438BFF] px-4 py-3 text-sm font-semibold text-[#080E1B] disabled:opacity-40">Save dream</button></div></form></div>}
         </main>
       </div>
 
