@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { scroll-behavior: smooth; scroll-padding-top: 5rem; }
+body { @apply bg-ink text-snow font-sans antialiased overflow-x-hidden; }
+h1, h2, h3 { @apply font-display; }
+:focus-visible { outline: 2px solid #438BFF; outline-offset: 3px; border-radius: 6px; }
+
+@layer components {
+  .section { @apply relative mx-auto w-full max-w-6xl px-5 py-24 sm:px-8 md:py-36; }
+  .h-section { @apply font-display text-[clamp(2.1rem,6.5vw,4.5rem)] font-bold leading-[1.05] tracking-tight; }
+  .lead { @apply max-w-xl text-base leading-relaxed text-mist sm:text-lg; }
+  .btn { @apply inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold transition duration-300 sm:text-base; }
+  .btn-primary { @apply bg-electric text-ink shadow-[0_0_0_0_rgba(67,139,255,.5)] hover:-translate-y-0.5 hover:shadow-[0_8px_32px_-4px_rgba(67,139,255,.6)] active:translate-y-0; }
+  .btn-ghost { @apply border border-white/15 text-snow hover:border-gold/60 hover:text-gold; }
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.hand { transform-origin: 200px 200px; animation: spin linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .hand { animation: none; }
+  *, *::before, *::after { transition-duration: .01ms !important; }
+}
