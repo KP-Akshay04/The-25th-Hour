@@ -5,7 +5,7 @@ import {
   Settings, X, Pencil, ChevronLeft, ChevronRight, AlarmClock, CalendarCheck,
   MessageCircle, Mic, Volume2, VolumeX, Send, Bot, User, Sparkle,
   BookOpen, ExternalLink, Trophy, RotateCcw, Flag, PlusCircle, CalendarRange,
-  AlertTriangle, RefreshCw, Lightbulb, History, TrendingUp, Play, Pause, RotateCcw, Hourglass, Telescope, CalendarClock, WandSparkles
+  AlertTriangle, RefreshCw, Lightbulb, History, TrendingUp, Play, Pause, Hourglass, Telescope, CalendarClock, WandSparkles
 } from 'lucide-react'
 
 const TASKS_KEY = 'the-25th-hour.tasks.v2'
