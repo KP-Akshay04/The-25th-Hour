@@ -14,6 +14,7 @@ const ROADMAP_KEY = 'the-25th-hour.learning-roadmap.v1'
 const DREAMS_KEY = 'the-25th-hour.dreams.v1'
 const SETTINGS_KEY = 'the-25th-hour.settings.v1'
 const FIRED_REMINDERS_KEY = 'the-25th-hour.fired-reminders.v1'
+const ARIA_VOICE_REMINDERS_KEY = 'the-25th-hour.aria-voice-reminders.v1'
 const MISSED_KEY = 'the-25th-hour.missed-opportunities.v1'
 const SESSION_KEY = 'the-25th-hour.focus-session.v1'
 const TRACKED_KEY = 'the-25th-hour.tracked-seconds.v1'
@@ -118,7 +119,7 @@ export default function Dashboard() {
   const [futureMessage, setFutureMessage] = useState(false)
   const [dreamForm, setDreamForm] = useState({ title:'', description:'', targetDate:'', milestones:'' })
   const [showDreamForm, setShowDreamForm] = useState(false)
-  const [settings, setSettings] = useState(() => safeRead(SETTINGS_KEY, { notificationsEnabled:false }))
+  const [settings, setSettings] = useState(() => ({ notificationsEnabled:false, proactiveVoiceEnabled:true, ...safeRead(SETTINGS_KEY, {}) }))
   const [notificationPermission, setNotificationPermission] = useState(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
 
   useEffect(() => { localStorage.setItem(TASKS_KEY, JSON.stringify(tasks)) }, [tasks])
@@ -163,6 +164,50 @@ export default function Dashboard() {
     const timer = window.setInterval(checkReminders, 20000)
     return () => window.clearInterval(timer)
   }, [tasks, settings.notificationsEnabled, notificationPermission])
+
+  // ARIA proactively speaks task reminders while the dashboard is open.
+  // This is independent of wake-phrase/conversation mode and defaults to enabled.
+  useEffect(() => {
+    if (settings.proactiveVoiceEnabled === false || !('speechSynthesis' in window)) return
+    const checkVoiceReminders = () => {
+      const now = new Date()
+      const fired = safeRead(ARIA_VOICE_REMINDERS_KEY, {})
+      let changed = false
+      tasks.forEach(task => {
+        if (task.done || !task.date || !task.start) return
+        const [year, month, day] = task.date.split('-').map(Number)
+        const [hour, minute] = task.start.split(':').map(Number)
+        const due = new Date(year, month - 1, day, hour, minute)
+        const minutesUntil = Math.round((due.getTime() - now.getTime()) / 60000)
+        if (minutesUntil > 10 || minutesUntil < -2) return
+        const stage = minutesUntil > 0 ? 'before' : 'start'
+        const key = `${task.id}:${task.date}:${task.start}:${stage}`
+        if (fired[key]) return
+        const message = stage === 'before'
+          ? `A quick reminder. ${task.title} starts in about ten minutes.`
+          : `It's time for ${task.title}. Your activity is scheduled to start now.`
+        try {
+          window.speechSynthesis.cancel()
+          const utterance = new SpeechSynthesisUtterance(message)
+          utterance.rate = 1
+          window.speechSynthesis.speak(utterance)
+          fired[key] = true
+          changed = true
+        } catch (error) {
+          console.warn('ARIA could not speak a proactive reminder:', error)
+        }
+      })
+      if (changed) localStorage.setItem(ARIA_VOICE_REMINDERS_KEY, JSON.stringify(fired))
+    }
+    checkVoiceReminders()
+    const timer = window.setInterval(checkVoiceReminders, 15000)
+    const onVisible = () => { if (document.visibilityState === 'visible') checkVoiceReminders() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [tasks, settings.proactiveVoiceEnabled])
 
   const sortedTasks = useMemo(() => [...tasks].sort((a,b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)), [tasks])
   const todaysTasks = sortedTasks.filter(t => t.date === selectedDate)
@@ -715,6 +760,7 @@ export default function Dashboard() {
           </section>}
           {active === 'settings' && <section className="max-w-2xl space-y-5">
             <div className="rounded-2xl border border-black/10 bg-white/80 p-6 sm:p-8"><div className="mb-2 flex items-center gap-3"><Settings className="text-[#F4511E]" size={25}/><h2 className="font-display text-xl font-semibold">Workspace settings</h2></div><p className="text-sm text-[#766C63]">Choose how your workspace keeps you informed.</p>
+              <div className="mt-6 rounded-xl border border-black/10 p-4"><p className="text-sm font-medium">ARIA proactive voice</p><p className="mt-1 text-xs text-[#766C63]">ARIA speaks automatically 10 minutes before and when scheduled activities begin, even when you haven't started a conversation.</p><label className="mt-3 flex items-center gap-3 text-sm text-[#37312B]"><input type="checkbox" checked={settings.proactiveVoiceEnabled !== false} onChange={e=>setSettings(v=>({...v,proactiveVoiceEnabled:e.target.checked}))} className="h-4 w-4 accent-[#F4511E]"/> Enable proactive spoken reminders</label><p className="mt-2 text-[11px] leading-relaxed text-[#766C63]">The dashboard must remain open. Your browser may require an initial user interaction before it allows spoken audio.</p></div>
               <div className="mt-6 rounded-xl border border-black/10 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium">Browser task notifications</p><p className="mt-1 text-xs text-[#766C63]">Show a notification when a task with a reminder reaches its start time.</p></div><span className="rounded-full border border-black/10 px-3 py-1 text-xs text-[#766C63]">{notificationPermission==='granted'?'Permission granted':notificationPermission==='denied'?'Permission blocked':notificationPermission==='unsupported'?'Not supported':'Permission not requested'}</span></div>
                 <div className="mt-4 flex flex-wrap items-center gap-3">{notificationPermission==='granted' ? <label className="flex items-center gap-3 text-sm text-[#37312B]"><input type="checkbox" checked={settings.notificationsEnabled} onChange={e=>setSettings(v=>({...v,notificationsEnabled:e.target.checked}))} className="h-4 w-4 accent-[#F4511E]"/> Enable task notifications</label> : <button onClick={enableNotifications} disabled={notificationPermission==='denied'||notificationPermission==='unsupported'} className="rounded-full bg-[#F4511E] px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">{notificationPermission==='denied'?'Allow notifications in browser settings':'Enable browser notifications'}</button>}</div>
                 <p className="mt-3 text-[11px] leading-relaxed text-[#766C63]">Reminders run only while this dashboard is open. Browser permission is required; background browser throttling may delay delivery. They are not guaranteed when the browser is closed.</p>
