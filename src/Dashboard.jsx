@@ -430,6 +430,7 @@ export default function Dashboard() {
     setAriaError('')
     wakeEnabledRef.current = true
     awaitingCommandRef.current = false
+    setVoiceEnabled(true)
     setAriaAlwaysOn(true)
     setAriaStatus('Say “Hey ARIA”')
     const listen = () => {
