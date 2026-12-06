@@ -345,22 +345,26 @@ export default function Dashboard() {
       const list = sortedTasks.filter(t => t.date === todayISO() && !t.done)
       reply = list.length ? `You have ${list.length} pending task(s) today. Your open time depends on the gaps between these scheduled blocks: ${list.map(t=>t.start+'–'+t.end).join(', ')}.` : "Your calendar has no pending tasks today. This is a good opportunity to work on a personal goal."
     } else {
-      const addMatch = text.match(/^(?:please\s+)?(?:add|create|schedule)\s+(?:a\s+)?(?:task\s+)?(.+?)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm))?$/i)
+      const addMatch = text.match(/^(?:please\\s+)?(?:add|create|schedule)\\s+(?:a\\s+)?(?:task\\s+)?(.+?)(?:\\s+(?:at|on)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?)?$/i)
       if (addMatch) {
         const title = addMatch[1].trim().replace(/[.!?]+$/,'')
         let hour = 9, minute = 0
         if (addMatch[2]) {
-          hour = Number(addMatch[2]) % 12
+          hour = Number(addMatch[2])
           minute = Number(addMatch[3] || 0)
-          if (addMatch[4].toLowerCase() === 'pm') hour += 12
+          const meridiem = (addMatch[4] || '').toLowerCase()
+          if (meridiem === 'pm' && hour < 12) hour += 12
+          if (meridiem === 'am' && hour === 12) hour = 0
         }
         const start = `${String(hour).padStart(2,'0')}:${String(minute).padStart(2,'0')}`
         const endHour = (hour + 1) % 24
         const end = `${String(endHour).padStart(2,'0')}:${String(minute).padStart(2,'0')}`
-        if (title && title.length < 100) {
+        if (hour > 23 || minute > 59) reply = "That time doesn't look valid. Please say a time like 1:00 PM or 13:00."
+        else if (title && title.length < 100) {
           setTasks(current => [...current, { id:globalThis.crypto?.randomUUID?.() || String(Date.now()), title, description:'Added with ARIA', date:todayISO(), start, end, category:'Personal', priority:'Medium', reminder:false, done:false, createdAt:new Date().toISOString() }])
           reply = `Done — I've added “${title}” to today at ${formatTime(start)}. I set aside one hour; you can edit the duration in My Day.`
         } else reply = "Please give me a shorter task name so I can add it."
+
       } else if (/\b(help|what can you do|commands)\b/.test(lower)) {
         reply = "I can summarize today's schedule, help you plan your day, show your tasks and add a task. Try: “Plan my day”, “What tasks do I have today?” or “Add a React practice session at 7 pm”."
       } else {
@@ -465,12 +469,12 @@ export default function Dashboard() {
         const normalized = heard.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()
 
         if (conversationModeRef.current) {
-          if (/\b(goodbye|bye|stop listening|end conversation|that's all)\b/.test(normalized)) {
+          if (/\\b(?:goodbye|good\\s+bye|bye)(?:\\s+(?:aria|arya|area))?\\b|\\b(?:stop listening|end conversation|that s all|thats all)\\b/.test(normalized)) {
             conversationModeRef.current = false
             if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current)
             idleTimerRef.current = null
             setAriaStatus('Back to listening for “Hey ARIA”')
-            respond("Of course. I'll wait for you to say Hey ARIA when you need me.")
+            respond("Goodbye! Wake phrase mode is active again. Say Hey ARIA whenever you need me.")
             return
           }
           armConversationTimeout()
