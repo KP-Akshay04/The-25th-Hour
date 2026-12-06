@@ -20,12 +20,18 @@ export default function Hero() {
           </motion.div>
           <motion.div {...reveal(.78)} className="mt-14 flex items-center gap-4 text-[10px] font-semibold uppercase tracking-[.2em] text-[#8A8077]"><span>Beyond 24.</span><span className="h-px w-12 bg-[#F4511E]"/><span>Beyond limits.</span></motion.div>
         </div>
-        <motion.div {...reveal(.35)} className="relative order-1 mx-auto w-full max-w-[min(82vw,39rem)] lg:order-2 lg:mt-[4.5rem] lg:max-w-none">
-          <div className="absolute inset-[8%] rounded-full bg-[#F4511E]/15 blur-[70px]"/>
+        <motion.div {...reveal(.35)} className="relative order-1 mx-auto w-full max-w-[min(82vw,39rem)] lg:order-2 lg:mt-[2.8rem] lg:max-w-none">
           <motion.div
-            initial={reduce ? false : { opacity: 0, scale: .965, y: 18 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 1.15, delay: reduce ? 0 : .2, ease: [.22, 1, .36, 1] }}
+            aria-hidden
+            initial={reduce ? false : { opacity: 0, scale: .72 }}
+            animate={reduce ? { opacity: .35, scale: 1 } : { opacity: [0, .75, .3], scale: [ .72, 1.08, 1.18 ] }}
+            transition={{ duration: 1.55, delay: reduce ? 0 : .12, times: [0, .55, 1], ease: 'easeOut' }}
+            className="absolute inset-[4%] rounded-full bg-[radial-gradient(circle,rgba(244,81,30,.34)_0%,rgba(244,81,30,.12)_48%,transparent_72%)] blur-[48px]"
+          />
+          <motion.div
+            initial={reduce ? false : { opacity: 0, clipPath: 'circle(0% at 50% 50%)' }}
+            animate={{ opacity: 1, clipPath: 'circle(150% at 50% 50%)' }}
+            transition={{ duration: 1.25, delay: reduce ? 0 : .18, ease: [.22, 1, .36, 1] }}
             className="relative rounded-[2.5rem] border border-black/5 bg-[#EAE1D6] p-4 shadow-[0_35px_90px_-48px_rgba(71,38,20,.4)] sm:p-8"
           >
             <div className="absolute -right-2 top-[18%] h-28 w-28 rounded-full border border-[#F4511E]/30 sm:-right-7 sm:h-40 sm:w-40"/>
