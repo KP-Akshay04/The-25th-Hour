@@ -184,7 +184,7 @@ export default function Dashboard() {
         const key = `${task.id}:${task.date}:${task.start}:${stage}`
         if (fired[key]) return
         const message = stage === 'before'
-          ? `A quick reminder. ${task.title} starts in about ten minutes.`
+          ? `A quick reminder. ${task.title} starts in ${minutesUntil} minutes.`
           : `It's time for ${task.title}. Your activity is scheduled to start now.`
         try {
           window.speechSynthesis.cancel()
