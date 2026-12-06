@@ -345,7 +345,7 @@ export default function Dashboard() {
       const list = sortedTasks.filter(t => t.date === todayISO() && !t.done)
       reply = list.length ? `You have ${list.length} pending task(s) today. Your open time depends on the gaps between these scheduled blocks: ${list.map(t=>t.start+'–'+t.end).join(', ')}.` : "Your calendar has no pending tasks today. This is a good opportunity to work on a personal goal."
     } else {
-      const addMatch = text.match(/^(?:please\\s+)?(?:add|create|schedule)\\s+(?:a\\s+)?(?:task\\s+)?(.+?)(?:\\s+(?:at|on)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?)?$/i)
+      const addMatch = text.match(/^(?:please\s+)?(?:add|create|schedule)\s+(?:a\s+)?(?:task\s+)?(.+?)(?:\s+(?:at|on)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?$/i)
       if (addMatch) {
         const title = addMatch[1].trim().replace(/[.!?]+$/,'')
         let hour = 9, minute = 0
@@ -469,7 +469,7 @@ export default function Dashboard() {
         const normalized = heard.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()
 
         if (conversationModeRef.current) {
-          if (/\\b(?:goodbye|good\\s+bye|bye)(?:\\s+(?:aria|arya|area))?\\b|\\b(?:stop listening|end conversation|that s all|thats all)\\b/.test(normalized)) {
+          if (/\b(?:goodbye|good\s+bye|bye)(?:\s+(?:aria|arya|area))?\b|\b(?:stop listening|end conversation|that s all|thats all)\b/.test(normalized)) {
             conversationModeRef.current = false
             if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current)
             idleTimerRef.current = null
