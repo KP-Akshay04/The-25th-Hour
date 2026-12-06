@@ -31,3 +31,20 @@ h1,h2,h3 { @apply font-display; }
 @supports (padding: max(0px)) {
   body { padding-bottom: env(safe-area-inset-bottom); }
 }
+
+
+/* Final mobile layout safeguards for narrow phones */
+html, body, #root { min-width: 320px; width: 100%; }
+body { overflow-x: clip; }
+img, svg, video, canvas { max-width: 100%; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+
+@media (max-width: 639px) {
+  .section { padding-left: 1rem; padding-right: 1rem; }
+  .h-section { font-size: clamp(2.35rem, 11vw, 4rem); overflow-wrap: anywhere; }
+  input, select, textarea { font-size: 16px; }
+}
+
+@media (max-width: 380px) {
+  .section { padding-top: 3.75rem; padding-bottom: 3.75rem; }
+}
