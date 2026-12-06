@@ -13,7 +13,7 @@ export default function Hero() {
           <motion.h1 {...reveal(.3)} className="max-w-[720px] font-display text-[clamp(3.7rem,9.5vw,8.4rem)] font-bold leading-[.82] tracking-[-.085em] text-[#141210]">
             DON'T<br/>WAIT FOR<br/><span className="relative inline-block text-[#F4511E]">MORE TIME<span aria-hidden className="absolute -bottom-1 left-1 h-2 w-[88%] -rotate-2 bg-[#F4511E]/15"/></span>.
           </motion.h1>
-          <motion.p {...reveal(.48)} className="mt-8 max-w-md text-base leading-relaxed text-[#69615B] sm:text-lg">Don't postpone your dreams. Imagine giving them an extra hour — a little more room to learn, create and become.</motion.p>
+          <motion.p {...reveal(.48)} className="mt-8 max-w-md text-base leading-relaxed text-[#69615B] sm:text-lg">For students, learners and dreamers who keep postponing what matters. Plan your time, choose a focus and turn one intentional session into meaningful progress.</motion.p>
           <motion.div {...reveal(.62)} className="mt-9 flex flex-wrap items-center gap-3">
             <a href="/dashboard" className="btn btn-primary !bg-[#F4511E] !text-white hover:!bg-[#D9410D]">Enter your 25th hour <span aria-hidden>↗</span></a>
             <a href="#concept" className="btn !border-[#CFC4B7] !text-[#211D19] hover:!border-[#F4511E]">Explore the idea</a>

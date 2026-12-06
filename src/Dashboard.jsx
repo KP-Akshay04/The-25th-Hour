@@ -5,7 +5,7 @@ import {
   Settings, X, Pencil, ChevronLeft, ChevronRight, AlarmClock, CalendarCheck,
   MessageCircle, Mic, Volume2, VolumeX, Send, Bot, User, Sparkle,
   BookOpen, ExternalLink, Trophy, RotateCcw, Flag, PlusCircle, CalendarRange,
-  AlertTriangle, RefreshCw, Lightbulb, History, TrendingUp
+  AlertTriangle, RefreshCw, Lightbulb, History, TrendingUp, Play, Pause, RotateCcw, Hourglass, Telescope, CalendarClock, WandSparkles
 } from 'lucide-react'
 
 const TASKS_KEY = 'the-25th-hour.tasks.v2'
@@ -15,6 +15,9 @@ const DREAMS_KEY = 'the-25th-hour.dreams.v1'
 const SETTINGS_KEY = 'the-25th-hour.settings.v1'
 const FIRED_REMINDERS_KEY = 'the-25th-hour.fired-reminders.v1'
 const MISSED_KEY = 'the-25th-hour.missed-opportunities.v1'
+const SESSION_KEY = 'the-25th-hour.focus-session.v1'
+const TRACKED_KEY = 'the-25th-hour.tracked-seconds.v1'
+const FUTURE_KEY = 'the-25th-hour.future-me.v1'
 const missedReasons = ['Poor time management','Distractions','Unexpected work','Lack of preparation','Low priority','Other']
 const roadmapTemplates = {
   React: [
@@ -59,6 +62,7 @@ const navItems = [
   { id: 'dreams', label: 'My Dreams', icon: Target },
   { id: 'progress', label: 'Progress', icon: ChartNoAxesCombined },
   { id: 'missed', label: 'Missed Opportunities', icon: AlertTriangle },
+  { id: 'future', label: 'Future Me', icon: Telescope },
   { id: 'settings', label: 'Settings', icon: Settings }
 ]
 const todayISO = () => {
@@ -97,6 +101,12 @@ export default function Dashboard() {
   const [missedRecords, setMissedRecords] = useState(() => safeRead(MISSED_KEY, []))
   const [missedReasonDrafts, setMissedReasonDrafts] = useState({})
   const [missedPeriod, setMissedPeriod] = useState('week')
+  const [focusSession, setFocusSession] = useState(() => safeRead(SESSION_KEY, null))
+  const [focusNow, setFocusNow] = useState(Date.now())
+  const [trackedSeconds, setTrackedSeconds] = useState(() => safeRead(TRACKED_KEY, {}))
+  const [futureMe, setFutureMe] = useState(() => safeRead(FUTURE_KEY, {goal:'',dailyMinutes:30,habit:'Practice consistently',currentHabit:'Often postpone practice',createdAt:null}))
+  const [futureHorizon, setFutureHorizon] = useState(365)
+  const [futureMessage, setFutureMessage] = useState(false)
   const [dreamForm, setDreamForm] = useState({ title:'', description:'', targetDate:'', milestones:'' })
   const [showDreamForm, setShowDreamForm] = useState(false)
   const [settings, setSettings] = useState(() => safeRead(SETTINGS_KEY, { notificationsEnabled:false }))
@@ -107,6 +117,10 @@ export default function Dashboard() {
   useEffect(() => { if (roadmap) localStorage.setItem(ROADMAP_KEY, JSON.stringify(roadmap)); else localStorage.removeItem(ROADMAP_KEY) }, [roadmap])
   useEffect(() => { localStorage.setItem(DREAMS_KEY, JSON.stringify(dreams)) }, [dreams])
   useEffect(() => { localStorage.setItem(MISSED_KEY, JSON.stringify(missedRecords)) }, [missedRecords])
+  useEffect(() => { localStorage.setItem(SESSION_KEY, JSON.stringify(focusSession)) }, [focusSession])
+  useEffect(() => { localStorage.setItem(TRACKED_KEY, JSON.stringify(trackedSeconds)) }, [trackedSeconds])
+  useEffect(() => { localStorage.setItem(FUTURE_KEY, JSON.stringify(futureMe)) }, [futureMe])
+  useEffect(() => { if (!focusSession?.running) return; const id=window.setInterval(()=>setFocusNow(Date.now()),1000); return ()=>window.clearInterval(id) }, [focusSession?.running])
   useEffect(() => { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)) }, [settings])
 
   useEffect(() => {
@@ -168,6 +182,12 @@ export default function Dashboard() {
     return true
   })
   const currentNav = navItems.find(item => item.id === active)
+  const liveElapsed = focusSession ? Math.max(0, focusSession.elapsedSeconds + (focusSession.running ? Math.floor((focusNow-focusSession.startedAt)/1000) : 0)) : 0
+  const formatDuration = seconds => `${Math.floor(seconds/3600)}h ${Math.floor((seconds%3600)/60)}m`
+  const totalTracked = Object.values(trackedSeconds).reduce((sum,value)=>sum+value,0)
+  const futureDays = futureHorizon
+  const projectedHours = Math.round((futureMe.dailyMinutes*futureDays/60)*10)/10
+  const futureMilestones = [0.25,0.5,0.75,1].map((ratio,index)=>({label:['Build the foundation','Find your rhythm','Create something real','Review your progress'][index],day:Math.max(1,Math.round(futureDays*ratio))}))
 
   async function enableNotifications() {
     if (!('Notification' in window)) {
@@ -226,6 +246,37 @@ export default function Dashboard() {
   }
   function toggleTask(id) { setTasks(current => current.map(t => t.id === id ? { ...t, done:!t.done } : t)) }
   function deleteTask(id) { setTasks(current => current.filter(t => t.id !== id)) }
+  function startFocusSession(task) {
+    if (!task) return
+    if (focusSession?.running) return
+    const previous = focusSession?.taskId === task.id ? focusSession : null
+    setFocusSession({taskId:task.id,taskTitle:task.title,startedAt:Date.now(),elapsedSeconds:previous?.elapsedSeconds||0,running:true})
+    setFocusNow(Date.now())
+  }
+  function pauseFocusSession() {
+    if (!focusSession?.running) return
+    const elapsedSeconds=liveElapsed
+    setTrackedSeconds(current=>({...current,[focusSession.taskId]:(current[focusSession.taskId]||0)+Math.max(0,elapsedSeconds-focusSession.elapsedSeconds)}))
+    setFocusSession(current=>({...current,running:false,elapsedSeconds,startedAt:null}))
+  }
+  function resumeFocusSession() {
+    if (!focusSession || focusSession.running) return
+    setFocusSession(current=>({...current,running:true,startedAt:Date.now()}))
+  }
+  function finishFocusSession() {
+    if (!focusSession) return
+    const elapsed=liveElapsed
+    const delta=Math.max(0,elapsed-focusSession.elapsedSeconds)
+    setTrackedSeconds(current=>({...current,[focusSession.taskId]:(current[focusSession.taskId]||0)+delta}))
+    setFocusSession(null)
+  }
+  function resetFocusSession() { setFocusSession(null) }
+  function saveFutureMe(event) {
+    event.preventDefault()
+    if (!futureMe.goal.trim()) return
+    setFutureMe(current=>({...current,createdAt:new Date().toISOString()}))
+    setFutureMessage(false)
+  }
   function recordMissedTask(task) {
     const reason = missedReasonDrafts[task.id]
     if (!reason) return
@@ -347,6 +398,12 @@ export default function Dashboard() {
             {(active === 'overview' || active === 'tasks') && <button onClick={openCreate} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-[#F4511E] px-6 py-3 text-sm font-semibold text-white shadow-[0_12px_30px_-12px_rgba(244,81,30,.75)] transition hover:-translate-y-0.5 hover:bg-[#D9410D]"><Plus size={17}/> Add a task <span className="ml-2 text-white/60">↗</span></button>}
           </div>
 
+          {active === 'overview' && tasks.length===0 && <section className="mb-7 rounded-[1.6rem] border border-[#F4511E]/25 bg-[#F4511E]/5 p-5 sm:p-6"><div className="flex flex-wrap items-center justify-between gap-4"><div className="max-w-xl"><p className="mb-2 text-[10px] font-bold uppercase tracking-[.2em] text-[#F4511E]">Your first step starts here</p><h2 className="font-display text-2xl font-semibold">Welcome to your 25th Hour.</h2><p className="mt-2 text-sm leading-relaxed text-[#766C63]">Start with one task you have been postponing. Give it a time, choose your focus and track the session when you're ready.</p></div><button onClick={openCreate} className="rounded-full bg-[#F4511E] px-5 py-3 text-sm font-semibold text-white">Create your first task ↗</button></div></section>}
+          {active === 'overview' && <section className="mb-7 rounded-[1.6rem] border border-black/10 bg-white/85 p-5 shadow-[0_18px_45px_-35px_rgba(23,20,17,.35)] sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="mb-1 text-[10px] font-bold uppercase tracking-[.2em] text-[#F4511E]">Your focus, right now</p><h2 className="font-display text-xl font-semibold">Turn a plan into real progress.</h2><p className="mt-1 text-xs text-[#766C63]">Choose a task and track the time you actually spend on it.</p></div><span className="rounded-full bg-[#F4511E]/10 px-3 py-1.5 text-xs font-semibold text-[#F4511E]">{focusSession?.running?'Session running':focusSession?'Session paused':'Ready to focus'}</span></div>
+            {focusSession ? <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#171411] p-4 text-[#F5F0E8]"><div><p className="text-xs text-white/50">Current session</p><p className="mt-1 font-semibold">{focusSession.taskTitle}</p><p className="mt-2 font-display text-3xl font-bold tabular-nums text-[#FF8A60]">{formatDuration(liveElapsed)}</p></div><div className="flex flex-wrap gap-2">{focusSession.running?<button onClick={pauseFocusSession} className="inline-flex items-center gap-2 rounded-full bg-[#F4511E] px-4 py-2.5 text-sm font-semibold text-white"><Pause size={15}/> Pause</button>:<button onClick={resumeFocusSession} className="inline-flex items-center gap-2 rounded-full bg-[#F4511E] px-4 py-2.5 text-sm font-semibold text-white"><Play size={15}/> Resume</button>}<button onClick={finishFocusSession} className="rounded-full border border-white/20 px-4 py-2.5 text-sm text-white">Finish & save</button><button onClick={resetFocusSession} aria-label="Discard focus session" className="rounded-full border border-white/20 p-2 text-white/70"><RotateCcw size={15}/></button></div></div> : <div className="mt-5 flex flex-col gap-3 sm:flex-row"><select id="focus-task" className="min-w-0 flex-1 rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm" defaultValue=""><option value="" disabled>Choose a task to focus on</option>{sortedTasks.filter(task=>!task.done).map(task=><option key={task.id} value={task.id}>{task.title}</option>)}</select><button onClick={()=>{const el=document.getElementById('focus-task');const task=tasks.find(t=>t.id===el?.value);startFocusSession(task)}} className="inline-flex items-center justify-center gap-2 rounded-full bg-[#F4511E] px-5 py-3 text-sm font-semibold text-white"><Play size={15}/> Start tracking</button></div>}
+            {focusSession&&<p className="mt-3 text-xs text-[#766C63]">Tracked time is saved when you pause or finish. Keep this dashboard open while a session runs.</p>}
+          </section>}
           {active === 'overview' && <section className="relative mb-8 overflow-hidden rounded-[1.8rem] bg-[#171411] px-6 py-7 text-[#F5F0E8] shadow-[0_28px_65px_-35px_rgba(0,0,0,.5)] sm:px-9 sm:py-9">
             <div aria-hidden className="absolute -right-12 -top-24 h-72 w-72 rounded-full bg-[#F4511E]/20 blur-3xl"/>
             <div aria-hidden className="absolute right-12 top-1/2 -translate-y-1/2 font-display text-[11rem] font-bold leading-none tracking-[-.12em] text-white/[.045] sm:right-24 sm:text-[15rem]">25</div>
@@ -376,10 +433,20 @@ export default function Dashboard() {
                 <div className="flex items-center gap-2"><button onClick={() => shiftDate(-1)} aria-label="Previous day" className="rounded-lg border border-black/10 p-2 hover:bg-black/5"><ChevronLeft size={17}/></button><input aria-label="Choose date" type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} className="min-w-0 rounded-lg border border-black/10 bg-[#F5F0E8] px-2 py-2 text-xs text-[#171411]"/><button onClick={() => shiftDate(1)} aria-label="Next day" className="rounded-lg border border-black/10 p-2 hover:bg-black/5"><ChevronRight size={17}/></button></div>
               </div>
               {active === 'tasks' && <div className="mb-5 flex flex-wrap gap-2">{[['all','All'],['today','Today'],['upcoming','Upcoming'],['completed','Completed'],['overdue','Overdue']].map(([id,label]) => <button key={id} onClick={() => setFilter(id)} className={`rounded-full px-3 py-2 text-xs transition ${filter===id ? 'bg-[#F4511E] text-white shadow-sm' : 'border border-black/10 bg-white/50 text-[#766C63] hover:border-[#F4511E]/40 hover:text-[#171411]'}`}>{label}</button>)}</div>}
-              {active === 'overview' ? <TaskList tasks={todaysTasks} onToggle={toggleTask} onEdit={openEdit} onDelete={deleteTask} empty="Nothing scheduled for this day yet. Add a task to shape your day."/> : <TaskList tasks={visibleTasks} onToggle={toggleTask} onEdit={openEdit} onDelete={deleteTask} empty="No tasks match this view. Add a task to get started."/>}
+              {active === 'overview' ? <TaskList tasks={todaysTasks} onToggle={toggleTask} onEdit={openEdit} onDelete={deleteTask} trackedSeconds={trackedSeconds} empty="Nothing scheduled for this day yet. Add a task to shape your day."/> : <TaskList tasks={visibleTasks} onToggle={toggleTask} onEdit={openEdit} onDelete={deleteTask} empty="No tasks match this view. Add a task to get started."/>}
             </section>
             {active === 'overview' && <div className="mt-6 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl border border-black/10 bg-[#EAE1D6]/50 p-5"><div className="mb-2 flex items-center gap-2 text-[#F4511E]"><CalendarCheck size={18}/><span className="text-sm font-semibold">Plan your day</span></div><p className="text-sm text-[#766C63]">Use My Day to review upcoming tasks, adjust your schedule and keep priorities visible.</p><button onClick={() => setActive('tasks')} className="mt-4 text-sm text-[#F4511E] hover:text-white">Open task manager →</button></div><div className="rounded-2xl border border-black/10 bg-[#EAE1D6]/50 p-5"><div className="mb-2 flex items-center gap-2 text-[#F4511E]"><AlarmClock size={18}/><span className="text-sm font-semibold">25th Hour plan</span></div><p className="text-sm text-[#766C63]">{extra.enabled ? `Your focus intention: ${extra.goal}` : 'Reserve a symbolic 60-minute focus block for a personal goal.'}</p><button onClick={() => setActive('extra')} className="mt-4 text-sm text-[#F4511E] hover:text-white">Manage extra hour →</button></div></div>}
           </>}
+
+          {active === 'future' && <section className="space-y-6">
+            <div className="relative overflow-hidden rounded-[1.7rem] bg-[#171411] p-6 text-[#F5F0E8] sm:p-9"><div aria-hidden className="absolute -right-16 -top-24 h-72 w-72 rounded-full bg-[#F4511E]/20 blur-3xl"/><div className="relative max-w-2xl"><p className="mb-3 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.22em] text-[#FF9A73]"><Telescope size={14}/> A note from the person you're becoming</p><h2 className="font-display text-4xl font-bold leading-tight sm:text-5xl">Meet your<br/><span className="text-[#FF8A60]">Future Me.</span></h2><p className="mt-4 max-w-xl text-sm leading-relaxed text-white/60">Explore a possible future shaped by the habits you choose today. This is a motivational projection, not a guaranteed prediction.</p></div></div>
+            <div className="grid gap-5 xl:grid-cols-[1fr_.9fr]">
+              <form onSubmit={saveFutureMe} className="rounded-2xl border border-black/10 bg-white/80 p-5 sm:p-6"><div className="mb-5 flex items-center gap-2"><Target size={18} className="text-[#F4511E]"/><h3 className="font-display text-xl font-semibold">Design your future</h3></div><label className="mb-2 block text-sm text-[#766C63]" htmlFor="future-goal">What would you like to achieve?</label><input id="future-goal" required value={futureMe.goal} onChange={e=>setFutureMe(v=>({...v,goal:e.target.value}))} placeholder="e.g. Become confident in React" className="mb-4 w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm"/><label className="mb-2 block text-sm text-[#766C63]" htmlFor="future-current">Your current habit</label><input id="future-current" value={futureMe.currentHabit} onChange={e=>setFutureMe(v=>({...v,currentHabit:e.target.value}))} className="mb-4 w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm"/><label className="mb-2 block text-sm text-[#766C63]" htmlFor="future-habit">The habit you want to build</label><input id="future-habit" value={futureMe.habit} onChange={e=>setFutureMe(v=>({...v,habit:e.target.value}))} className="mb-4 w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm"/><div className="mb-2 flex items-center justify-between"><label className="text-sm text-[#766C63]" htmlFor="future-minutes">Daily commitment</label><strong className="text-sm text-[#F4511E]">{futureMe.dailyMinutes} min/day</strong></div><input id="future-minutes" type="range" min="10" max="180" step="5" value={futureMe.dailyMinutes} onChange={e=>setFutureMe(v=>({...v,dailyMinutes:Number(e.target.value)}))} className="mb-5 w-full accent-[#F4511E]"/><button className="w-full rounded-full bg-[#F4511E] px-5 py-3 text-sm font-semibold text-white">Save my future goal</button></form>
+              <div className="space-y-5"><section className="rounded-2xl border border-black/10 bg-white/80 p-5"><div className="mb-4 flex items-center justify-between gap-3"><h3 className="font-display text-xl font-semibold">Your possible timeline</h3><span className="text-xs text-[#766C63]">What if?</span></div><div className="grid grid-cols-3 gap-2">{[30,90,365].map(days=><button key={days} onClick={()=>{setFutureHorizon(days);setFutureMessage(false)}} className={`rounded-xl px-2 py-3 text-sm font-semibold ${futureHorizon===days?'bg-[#F4511E] text-white':'border border-black/10 text-[#766C63]'}`}>{days} days</button>)}</div><div className="my-6 rounded-2xl bg-[#171411] p-5 text-[#F5F0E8]"><p className="text-xs text-white/55">Meet me in {futureHorizon} days</p><p className="mt-2 font-display text-4xl font-bold text-[#FF8A60]">{projectedHours} hours</p><p className="mt-1 text-xs text-white/55">of focused effort if you practise {futureMe.dailyMinutes} minutes every day</p></div><div className="space-y-4">{futureMilestones.map(item=><div key={item.day} className="flex gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#F4511E]/10 text-xs font-bold text-[#F4511E]">{item.day}</span><div><p className="text-sm font-semibold">{item.label}</p><p className="text-xs text-[#766C63]">Day {item.day} · A suggested checkpoint for {futureMe.goal||'your goal'}</p></div></div>)}</div><button onClick={()=>setFutureMessage(v=>!v)} className="mt-6 w-full rounded-full border border-[#F4511E]/30 px-4 py-3 text-sm font-semibold text-[#F4511E] hover:bg-[#F4511E] hover:text-white">Meet me in {futureHorizon} days ↗</button>{futureMessage&&<blockquote className="mt-4 rounded-xl bg-[#F4511E]/5 p-4 text-sm leading-relaxed text-[#766C63]">“Hey, it's you from {futureHorizon} days ahead. You kept showing up for {futureMe.goal||'your goals'}. Those {futureMe.dailyMinutes} minutes became {projectedHours} hours of practice. Keep going — the small promises mattered.”<p className="mt-2 text-xs font-semibold text-[#F4511E]">— Your possible future self</p></blockquote>}</section>
+              <section className="rounded-2xl border border-black/10 bg-white/80 p-5"><div className="mb-3 flex items-center gap-2"><CalendarClock size={18} className="text-[#F4511E]"/><h3 className="font-display text-lg font-semibold">Reality check</h3></div><p className="text-sm text-[#766C63]">Your projection assumes the daily commitment happens consistently. Your actual focus time tracked so far is <strong className="text-[#171411]">{formatDuration(totalTracked)}</strong>. Compare that with your intended habit and adjust the plan as life changes.</p></section></div>
+            </div>
+            <p className="text-[11px] leading-relaxed text-[#8A8077]">Future Me uses simple arithmetic based on your chosen daily minutes. Milestones and messages are illustrative prompts, not AI-generated predictions or promises of achievement.</p>
+          </section>}
 
           {active === 'missed' && <section className="space-y-6">
             <div className="relative overflow-hidden rounded-[1.7rem] bg-[#171411] p-6 text-[#F5F0E8] sm:p-8">
@@ -465,7 +532,7 @@ export default function Dashboard() {
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-black/10 bg-[#F5F0E8]/95 px-1 py-2 text-[#171411] shadow-[0_-12px_40px_-28px_rgba(0,0,0,.4)] backdrop-blur-xl lg:hidden">{navItems.filter(item=>['overview','tasks','missed','aria','progress'].includes(item.id)).map(item => {const Icon=item.icon;return <button key={item.id} onClick={()=>setActive(item.id)} aria-label={item.label} className={`flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1 text-[10px] ${active===item.id?'bg-[#F4511E]/10 text-[#F4511E]':'text-[#766C63]'}`}><Icon size={19}/><span className="max-w-16 truncate">{item.label}</span></button>})}</nav>
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-start gap-2 overflow-x-auto border-t border-black/10 bg-[#F5F0E8]/95 px-2 py-2 text-[#171411] shadow-[0_-12px_40px_-28px_rgba(0,0,0,.4)] backdrop-blur-xl lg:hidden">{navItems.map(item => {const Icon=item.icon;return <button key={item.id} onClick={()=>setActive(item.id)} aria-label={item.label} className={`flex min-w-[64px] shrink-0 flex-col items-center gap-1 rounded-xl px-2 py-1 text-[10px] ${active===item.id?'bg-[#F4511E]/10 text-[#F4511E]':'text-[#766C63]'}`}><Icon size={19}/><span className="max-w-16 truncate">{item.label}</span></button>})}</nav>
 
       {showForm && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4" onMouseDown={e => {if(e.target===e.currentTarget)setShowForm(false)}}>
         <form onSubmit={saveTask} className="my-6 w-full max-w-lg rounded-2xl border border-black/10 bg-[#EAE1D6] p-6 shadow-2xl">
@@ -484,11 +551,11 @@ export default function Dashboard() {
   )
 }
 
-function TaskList({tasks,onToggle,onEdit,onDelete,empty}) {
+function TaskList({tasks,onToggle,onEdit,onDelete,trackedSeconds={},empty}) {
   if (!tasks.length) return <div className="rounded-xl border border-dashed border-black/15 px-5 py-12 text-center"><ListTodo className="mx-auto mb-3 text-[#766C63]" size={28}/><p className="font-medium">Your schedule is clear.</p><p className="mt-1 text-sm text-[#766C63]">{empty}</p></div>
   return <div className="space-y-2">{tasks.map(task=><div key={task.id} className="flex items-center gap-3 rounded-xl border border-black/5 bg-white/75 p-3 sm:p-4">
     <button aria-label={task.done?'Mark incomplete':'Mark complete'} onClick={()=>onToggle(task.id)} className={`grid h-6 w-6 shrink-0 place-items-center rounded-full border ${task.done?'border-[#F4511E] bg-[#F4511E] text-white':'border-white/25 text-transparent hover:border-[#F4511E]'}`}>{task.done&&<Check size={14}/>}</button>
-    <div className="min-w-0 flex-1"><p className={`truncate text-sm font-medium ${task.done?'text-[#766C63] line-through':''}`}>{task.title}</p>{task.description&&<p className="mt-1 truncate text-xs text-[#766C63]">{task.description}</p>}<p className="mt-1 text-xs text-[#766C63]">{task.date===todayISO()?'Today':formatDate(task.date)} · {task.category} · {task.priority} priority</p></div>
+    <div className="min-w-0 flex-1"><p className={`truncate text-sm font-medium ${task.done?'text-[#766C63] line-through':''}`}>{task.title}</p>{task.description&&<p className="mt-1 truncate text-xs text-[#766C63]">{task.description}</p>}<p className="mt-1 text-xs text-[#766C63]">{task.date===todayISO()?'Today':formatDate(task.date)} · {task.category} · {task.priority} priority</p>{trackedSeconds[task.id]>0&&<p className="mt-1 text-[11px] font-semibold text-[#F4511E]">Actual focus: {Math.floor(trackedSeconds[task.id]/3600)}h {Math.floor((trackedSeconds[task.id]%3600)/60)}m</p>}</div>
     <span className="hidden whitespace-nowrap text-xs tabular-nums text-[#766C63] sm:block">{formatTime(task.start)}–{formatTime(task.end)}</span>
     <button aria-label="Edit task" onClick={()=>onEdit(task)} className="rounded-lg p-2 text-[#766C63] hover:bg-[#F4511E]/10 hover:text-[#F4511E]"><Pencil size={15}/></button>
     <button aria-label="Delete task" onClick={()=>onDelete(task.id)} className="rounded-lg p-2 text-[#766C63] hover:bg-red-400/10 hover:text-red-300"><Trash2 size={15}/></button>
