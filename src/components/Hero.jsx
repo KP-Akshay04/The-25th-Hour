@@ -22,12 +22,17 @@ export default function Hero() {
         </div>
         <motion.div {...reveal(.35)} className="relative order-1 mx-auto w-full max-w-[min(82vw,39rem)] lg:order-2 lg:mt-[4.5rem] lg:max-w-none">
           <div className="absolute inset-[8%] rounded-full bg-[#F4511E]/15 blur-[70px]"/>
-          <div className="relative rounded-[2.5rem] border border-black/5 bg-[#EAE1D6] p-4 shadow-[0_35px_90px_-48px_rgba(71,38,20,.4)] sm:p-8">
+          <motion.div
+            initial={reduce ? false : { opacity: 0, scale: .965, y: 18 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 1.15, delay: reduce ? 0 : .2, ease: [.22, 1, .36, 1] }}
+            className="relative rounded-[2.5rem] border border-black/5 bg-[#EAE1D6] p-4 shadow-[0_35px_90px_-48px_rgba(71,38,20,.4)] sm:p-8"
+          >
             <div className="absolute -right-2 top-[18%] h-28 w-28 rounded-full border border-[#F4511E]/30 sm:-right-7 sm:h-40 sm:w-40"/>
             <div className="absolute -left-3 bottom-[18%] h-20 w-20 rounded-full border border-black/10 sm:-left-8 sm:h-28 sm:w-28"/>
             <Clock className="relative z-10 mx-auto w-full max-w-[34rem]"/>
             <div className="absolute bottom-5 left-6 right-6 flex items-center justify-between border-t border-black/10 pt-4 text-[9px] font-bold uppercase tracking-[.2em] text-[#82776D] sm:bottom-8 sm:left-10 sm:right-10"><span>01 / Reimagine</span><span>60 minutes · Infinite possibility</span></div>
-          </div>
+          </motion.div>
           <div className="absolute -right-2 top-7 rounded-full bg-[#F4511E] px-4 py-2 text-[9px] font-bold uppercase tracking-[.18em] text-white shadow-xl sm:-right-5 sm:top-12">A new perspective ↗</div>
         </motion.div>
       </div>
