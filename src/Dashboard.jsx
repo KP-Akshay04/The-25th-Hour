@@ -484,11 +484,13 @@ export default function Dashboard() {
           return
         }
 
-        const wakeMatch = normalized.match(/\b(?:hey|hi)\s+(?:aria|arya|area)\b/)
+        const wakeMatch = heard.match(/\b(?:hey|hi)\s+(?:aria|arya|area)\b/i)
         if (!wakeMatch) return
         conversationModeRef.current = true
         armConversationTimeout()
-        const command = normalized.slice(wakeMatch.index + wakeMatch[0].length).trim().replace(/^[,\s]+/, '')
+        // Keep the original speech transcript so time punctuation such as 1:00 PM
+        // and 13:00 survives voice-command parsing.
+        const command = heard.slice(wakeMatch.index + wakeMatch[0].length).trim().replace(/^[,\s]+/, '')
         if (command) {
           setAriaStatus('Processing command')
           sendMessage(command)
