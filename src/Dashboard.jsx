@@ -305,6 +305,21 @@ export default function Dashboard() {
             {(active === 'overview' || active === 'tasks') && <button onClick={openCreate} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-[#F4511E] px-6 py-3 text-sm font-semibold text-white shadow-[0_12px_30px_-12px_rgba(244,81,30,.75)] transition hover:-translate-y-0.5 hover:bg-[#D9410D]"><Plus size={17}/> Add a task <span className="ml-2 text-white/60">↗</span></button>}
           </div>
 
+          {active === 'overview' && <section className="relative mb-8 overflow-hidden rounded-[1.8rem] bg-[#171411] px-6 py-7 text-[#F5F0E8] shadow-[0_28px_65px_-35px_rgba(0,0,0,.5)] sm:px-9 sm:py-9">
+            <div aria-hidden className="absolute -right-12 -top-24 h-72 w-72 rounded-full bg-[#F4511E]/20 blur-3xl"/>
+            <div aria-hidden className="absolute right-12 top-1/2 -translate-y-1/2 font-display text-[11rem] font-bold leading-none tracking-[-.12em] text-white/[.045] sm:right-24 sm:text-[15rem]">25</div>
+            <div className="relative z-10 flex flex-wrap items-end justify-between gap-6">
+              <div className="max-w-xl">
+                <p className="mb-4 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.24em] text-[#FF9A73]"><span className="h-px w-7 bg-[#F4511E]"/> YOUR TIME. YOUR DIRECTION.</p>
+                <h2 className="font-display text-3xl font-bold leading-[.95] tracking-[-.055em] sm:text-4xl">Make space for<br/><span className="text-[#FF8A60]">what matters.</span></h2>
+                <p className="mt-4 max-w-md text-sm leading-relaxed text-white/55">One focused day can move a dream forward. Start with the next meaningful thing.</p>
+              </div>
+              <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/[.06] px-5 py-4 backdrop-blur-sm">
+                <div className="grid h-12 w-12 place-items-center rounded-full border border-[#F4511E]/50 bg-[#F4511E]/10 font-display text-xl font-bold text-[#FF8A60]">25</div>
+                <div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-white/40">Beyond 24</p><p className="mt-1 text-sm font-semibold">Beyond limits.</p></div>
+              </div>
+            </div>
+          </section>}
           {(active === 'overview' || active === 'tasks') && <>
             {active === 'overview' && <>
               <div className="mb-8 grid gap-4 sm:grid-cols-3"><Stat label="Tasks today" value={todaysTasks.length} icon={ListTodo}/><Stat label="Completed" value={completed} icon={CheckCircle2}/><Stat label="Pending" value={pending} icon={Clock3}/></div>
