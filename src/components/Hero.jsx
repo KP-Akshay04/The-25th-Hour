@@ -7,7 +7,7 @@ export default function Hero() {
   return (
     <section id="home" className="relative isolate overflow-hidden bg-[#F5F0E8]">
       <div aria-hidden className="pointer-events-none absolute -right-40 top-20 h-[38rem] w-[38rem] rounded-full bg-[#FF5A1F]/10 blur-3xl"/>
-      <div className="mx-auto grid min-h-[92svh] max-w-[1320px] items-center gap-6 px-5 pb-20 pt-28 sm:px-8 lg:grid-cols-[.92fr_1.08fr] lg:gap-4 lg:pt-24">
+      <div className="mx-auto grid min-h-[92svh] max-w-[1320px] items-start gap-6 px-5 pb-20 pt-28 sm:px-8 lg:grid-cols-[.92fr_1.08fr] lg:gap-4 lg:pt-24">
         <div className="relative z-10 order-2 pb-8 lg:order-1 lg:pb-0">
           <motion.div {...reveal(.15)} className="mb-7 flex items-center gap-3 text-[10px] font-bold uppercase tracking-[.28em] text-[#7B7068]"><span className="h-px w-10 bg-[#F4511E]"/> A different way to think about time</motion.div>
           <motion.h1 {...reveal(.3)} className="max-w-[720px] font-display text-[clamp(3.7rem,9.5vw,8.4rem)] font-bold leading-[.82] tracking-[-.085em] text-[#141210]">
@@ -20,7 +20,7 @@ export default function Hero() {
           </motion.div>
           <motion.div {...reveal(.78)} className="mt-14 flex items-center gap-4 text-[10px] font-semibold uppercase tracking-[.2em] text-[#8A8077]"><span>Beyond 24.</span><span className="h-px w-12 bg-[#F4511E]"/><span>Beyond limits.</span></motion.div>
         </div>
-        <motion.div {...reveal(.35)} className="relative order-1 mx-auto w-full max-w-[min(82vw,39rem)] lg:order-2 lg:max-w-none">
+        <motion.div {...reveal(.35)} className="relative order-1 mx-auto w-full max-w-[min(82vw,39rem)] lg:order-2 lg:mt-[4.5rem] lg:max-w-none">
           <div className="absolute inset-[8%] rounded-full bg-[#F4511E]/15 blur-[70px]"/>
           <div className="relative rounded-[2.5rem] border border-black/5 bg-[#EAE1D6] p-4 shadow-[0_35px_90px_-48px_rgba(71,38,20,.4)] sm:p-8">
             <div className="absolute -right-2 top-[18%] h-28 w-28 rounded-full border border-[#F4511E]/30 sm:-right-7 sm:h-40 sm:w-40"/>
