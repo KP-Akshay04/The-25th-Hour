@@ -1,6 +1,6 @@
 import {motion,useReducedMotion} from 'framer-motion'
 import Reveal from './Reveal.jsx'
-const steps=[['01','Discover','Explore the idea of an additional hour.'],['02','Choose','Decide what deserves your attention.'],['03','Make it count','Turn intention into meaningful action.']]
+const steps=[['01','Add a task','Choose one important activity you have been postponing.'],['02','Choose your focus','Give it a place in your day and decide what deserves your attention.'],['03','Start your session','Track the time you actually spend and build meaningful progress.']]
 export default function HowItWorks(){
  const reduce=useReducedMotion()
  return <section id="about" className="bg-[#EAE1D6] text-[#171411]">
