@@ -95,6 +95,11 @@ export default function Dashboard() {
   const [listening, setListening] = useState(false)
   const [ariaAlwaysOn, setAriaAlwaysOn] = useState(false)
   const recognitionRef = useRef(null)
+  const wakeEnabledRef = useRef(false)
+  const awaitingCommandRef = useRef(false)
+  const restartTimerRef = useRef(null)
+  const [ariaStatus, setAriaStatus] = useState('Inactive')
+  const [ariaError, setAriaError] = useState('')
   const [ariaBusy, setAriaBusy] = useState(false)
   const [roadmap, setRoadmap] = useState(() => safeRead(ROADMAP_KEY, null))
   const [roadmapTrack, setRoadmapTrack] = useState('React')
@@ -362,32 +367,141 @@ export default function Dashboard() {
     }
     window.setTimeout(() => { respond(reply); setAriaBusy(false) }, 250)
   }
-  function startVoice(always = false) {
+  function stopWakePhrase() {
+    wakeEnabledRef.current = false
+    awaitingCommandRef.current = false
+    if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current)
+    restartTimerRef.current = null
+    if (recognitionRef.current) {
+      recognitionRef.current.onend = null
+      try { recognitionRef.current.stop() } catch {}
+      recognitionRef.current = null
+    }
+    setAriaAlwaysOn(false)
+    setListening(false)
+    setAriaStatus('Inactive')
+  }
+  function startVoice() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
-    if (!Recognition) { respond("Voice input isn't supported in this browser. You can still type to me here."); return }
+    if (!Recognition) {
+      setAriaError("Voice input isn't supported in this browser. Try the latest Google Chrome, or type your message.")
+      setAriaStatus('Voice unavailable')
+      return
+    }
+    setAriaError('')
     if (recognitionRef.current) { try { recognitionRef.current.stop() } catch {} }
     const recognition = new Recognition()
     recognitionRef.current = recognition
     recognition.lang = 'en-IN'
     recognition.interimResults = false
-    recognition.continuous = !!always
-    recognition.onstart = () => setListening(true)
-    recognition.onend = () => {
+    recognition.continuous = false
+    recognition.onstart = () => { setListening(true); setAriaStatus('Listening for your command') }
+    recognition.onend = () => { setListening(false); setAriaStatus('Inactive') }
+    recognition.onerror = event => {
       setListening(false)
-      if (always && ariaAlwaysOn) window.setTimeout(() => { try { recognition.start() } catch {} }, 600)
+      const messages = {
+        'not-allowed':'Microphone access is blocked. Allow microphone access in your browser settings.',
+        'service-not-allowed':'Your browser speech service is unavailable for this session.',
+        'audio-capture':'No microphone was detected. Check your microphone connection.',
+        'network':'The browser speech service reported a network error.',
+        'no-speech':'No speech was detected. Try again.',
+        'aborted':'Voice input was stopped.'
+      }
+      setAriaError(messages[event.error] || 'Voice input stopped. You can try again or type your command.')
+      setAriaStatus('Voice input stopped')
     }
-    recognition.onerror = () => setListening(false)
     recognition.onresult = event => {
       const result = event.results[event.results.length - 1]
       if (result?.isFinal) sendMessage(result[0].transcript)
     }
-    try { recognition.start() } catch { setListening(false) }
+    try { recognition.start() } catch {
+      setListening(false)
+      setAriaStatus('Unable to start')
+      setAriaError('The microphone could not start. Check browser permission and try again.')
+    }
+  }
+  function startWakePhrase() {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) {
+      setAriaError("Wake phrase isn't supported by this browser. Try the latest Google Chrome.")
+      setAriaStatus('Voice unavailable')
+      return
+    }
+    setAriaError('')
+    wakeEnabledRef.current = true
+    awaitingCommandRef.current = false
+    setAriaAlwaysOn(true)
+    setAriaStatus('Say “Hey ARIA”')
+    const listen = () => {
+      if (!wakeEnabledRef.current) return
+      const recognition = new Recognition()
+      recognitionRef.current = recognition
+      recognition.lang = 'en-IN'
+      recognition.interimResults = false
+      recognition.continuous = false
+      recognition.onstart = () => setListening(true)
+      recognition.onresult = event => {
+        const result = event.results[event.results.length - 1]
+        if (!result?.isFinal) return
+        const heard = result[0].transcript.trim()
+        const normalized = heard.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()
+        if (awaitingCommandRef.current) {
+          awaitingCommandRef.current = false
+          setAriaStatus('Processing command')
+          sendMessage(heard)
+          return
+        }
+        const wakeMatch = normalized.match(/\b(?:hey|hi)\s+(?:aria|arya|area)\b/)
+        if (!wakeMatch) return
+        const command = normalized.slice(wakeMatch.index + wakeMatch[0].length).trim().replace(/^[,\s]+/, '')
+        if (command) {
+          setAriaStatus('Processing command')
+          sendMessage(command)
+        } else {
+          awaitingCommandRef.current = true
+          setAriaStatus('Listening for your command')
+          respond("I'm listening. How can I help?")
+        }
+      }
+      recognition.onerror = event => {
+        setListening(false)
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed' || event.error === 'audio-capture') {
+          wakeEnabledRef.current = false
+          setAriaAlwaysOn(false)
+          setAriaStatus('Microphone unavailable')
+          setAriaError(event.error === 'not-allowed' ? 'Microphone permission was denied. Allow it in your browser settings, then enable Hey ARIA again.' : 'The browser could not access its speech service or microphone. You can still use ARIA by typing.')
+        } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          setAriaError('The speech service interrupted listening. ARIA will try to reconnect.')
+        }
+      }
+      recognition.onend = () => {
+        setListening(false)
+        if (!wakeEnabledRef.current) return
+        if (!awaitingCommandRef.current) setAriaStatus('Say “Hey ARIA”')
+        if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current)
+        restartTimerRef.current = window.setTimeout(() => {
+          if (wakeEnabledRef.current) {
+            try { listen() } catch { setAriaError('Could not restart voice listening. Toggle Hey ARIA off and on to retry.') }
+          }
+        }, 700)
+      }
+      try { recognition.start() } catch {
+        setListening(false)
+        if (wakeEnabledRef.current) {
+          setAriaError('The microphone could not start. Check permission, then toggle Hey ARIA off and on.')
+          setAriaStatus('Unable to start')
+        }
+      }
+    }
+    listen()
   }
   useEffect(() => {
-    if (ariaAlwaysOn) startVoice(true)
-    else if (recognitionRef.current) { try { recognitionRef.current.stop() } catch {} }
-    return () => { try { recognitionRef.current?.stop() } catch {} }
-  }, [ariaAlwaysOn])
+    return () => {
+      wakeEnabledRef.current = false
+      if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current)
+      try { recognitionRef.current?.stop() } catch {}
+    }
+  }, [])
 
   function shiftDate(amount) {
     const d = new Date(selectedDate + 'T12:00:00')
@@ -496,6 +610,7 @@ export default function Dashboard() {
             <p className="text-[11px] leading-relaxed text-[#8A8077]">Analysis is based on tasks stored in this browser. Planned time is an estimate from each task's scheduled start and end. The analyzer does not infer personal reasons; you choose the reason yourself.</p>
           </section>}
 
+              <p className="border-t border-black/10 px-5 py-3 text-[11px] leading-relaxed text-[#766C63]">Hey ARIA uses your browser’s speech recognition and microphone while this dashboard is open. Recognition support and availability vary by browser and may use an online browser speech service; this is not guaranteed to work offline or while the tab is closed. You can turn it off at any time.</p>
           {active === 'extra' && <section className="max-w-2xl rounded-2xl border border-black/10 bg-white/80 p-6 sm:p-8">
             <div className="mb-5 flex items-center gap-3"><Clock3 className="text-[#F4511E]" size={25}/><h2 className="font-display text-xl font-semibold">Your optional 25th Hour</h2></div>
             <p className="mb-6 text-sm leading-relaxed text-[#766C63]">Set aside a symbolic 60-minute focus block for something meaningful. This is a planning concept, not an actual extra hour added to the day. Keep it separate from your real-world schedule.</p>
@@ -505,9 +620,10 @@ export default function Dashboard() {
 
           {active === 'aria' && <section className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(260px,.8fr)]">
             <div className="flex min-h-[560px] flex-col overflow-hidden rounded-2xl border border-black/10 bg-white/80">
-              <div className="flex items-center justify-between border-b border-black/10 p-5"><div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-[#F4511E]/15 text-[#F4511E]"><Sparkles size={22}/></div><div><h2 className="font-display text-lg font-semibold">ARIA</h2><p className="text-xs text-[#766C63]">Adaptive Resource & Intelligent Assistant · Local demo</p></div></div><div className="flex items-center gap-2"><button onClick={()=>setVoiceEnabled(v=>!v)} aria-label="Toggle spoken replies" className={`rounded-lg border p-2 ${voiceEnabled?'border-[#F4511E]/50 text-[#F4511E]':'border-black/10 text-[#766C63]'}`}>{voiceEnabled?<Volume2 size={18}/>:<VolumeX size={18}/>}</button><button onClick={()=>setAriaAlwaysOn(v=>!v)} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${ariaAlwaysOn?'border-[#F4511E] bg-[#F4511E] text-white':'border-black/10 text-[#766C63]'}`}>{ariaAlwaysOn?'Listening · Stop':'Enable hands-free'}</button></div></div>
+              <div className="flex items-center justify-between border-b border-black/10 p-5"><div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-[#F4511E]/15 text-[#F4511E]"><Sparkles size={22}/></div><div><h2 className="font-display text-lg font-semibold">ARIA</h2><p className="text-xs text-[#766C63]">Adaptive Resource & Intelligent Assistant · Local demo</p></div></div><div className="flex items-center gap-2"><button onClick={()=>setVoiceEnabled(v=>!v)} aria-label="Toggle spoken replies" className={`rounded-lg border p-2 ${voiceEnabled?'border-[#F4511E]/50 text-[#F4511E]':'border-black/10 text-[#766C63]'}`}>{voiceEnabled?<Volume2 size={18}/>:<VolumeX size={18}/>}</button><button onClick={()=>ariaAlwaysOn?stopWakePhrase():startWakePhrase()} aria-pressed={ariaAlwaysOn} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${ariaAlwaysOn?'border-[#F4511E] bg-[#F4511E] text-white':'border-black/10 text-[#766C63]'}`}>{ariaAlwaysOn?'Hey ARIA · Stop':'Enable Hey ARIA'}</button></div></div>
+              <div className="border-b border-black/10 bg-[#F5F0E8] px-5 py-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-semibold text-[#37312B]">{ariaAlwaysOn ? (listening ? (ariaStatus==='Listening for your command' ? 'ARIA is listening for your command' : 'Listening for “Hey ARIA”') : ariaStatus) : ariaStatus}</p><span className="text-[10px] text-[#766C63]">Wake phrase: “Hey ARIA”</span></div>{ariaError&&<p role="alert" className="mt-2 text-xs leading-relaxed text-red-700">{ariaError}</p>}</div>
               <div className="flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">{chat.map((item,index)=><div key={index} className={`flex gap-3 ${item.role==='user'?'justify-end':''}`}>{item.role==='assistant'&&<div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#F4511E]/15 text-[#F4511E]"><Bot size={17}/></div>}<div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${item.role==='user'?'bg-[#F4511E] text-white':'border border-black/10 bg-[#F5F0E8]/70 text-[#37312B]'}`}>{item.text}</div>{item.role==='user'&&<div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/10 text-[#766C63]"><User size={17}/></div>}</div>)}{ariaBusy&&<p className="pl-11 text-xs text-[#766C63]">ARIA is thinking…</p>}</div>
-              <form onSubmit={e=>{e.preventDefault();sendMessage()}} className="flex items-center gap-2 border-t border-black/10 p-4"><button type="button" onClick={startVoice} aria-label="Use voice input" className={`rounded-xl border p-3 ${listening?'border-red-400 text-red-300':'border-black/10 text-[#766C63] hover:text-white'}`}><Mic size={18}/></button><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Ask ARIA or give a task command…" className="min-w-0 flex-1 rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm outline-none focus:border-[#F4511E]"/><button type="submit" disabled={!message.trim()||ariaBusy} aria-label="Send message" className="rounded-xl bg-[#F4511E] p-3 text-white disabled:opacity-40"><Send size={18}/></button></form>
+              <form onSubmit={e=>{e.preventDefault();sendMessage()}} className="flex items-center gap-2 border-t border-black/10 p-4"><button type="button" onClick={startVoice} aria-label="Use one-time voice input" className={`rounded-xl border p-3 ${listening?'border-red-400 text-red-500':'border-black/10 text-[#766C63] hover:text-[#F4511E]'}`}><Mic size={18}/></button><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Ask ARIA or give a task command…" className="min-w-0 flex-1 rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm outline-none focus:border-[#F4511E]"/><button type="submit" disabled={!message.trim()||ariaBusy} aria-label="Send message" className="rounded-xl bg-[#F4511E] p-3 text-white disabled:opacity-40"><Send size={18}/></button></form>
             </div>
             <div className="space-y-4"><div className="rounded-[1.4rem] border border-black/10 bg-white/80 p-6 shadow-[0_18px_45px_-35px_rgba(0,0,0,.35)] transition hover:-translate-y-0.5 hover:shadow-[0_22px_50px_-35px_rgba(0,0,0,.4)]"><h3 className="mb-3 font-display font-semibold">Try asking ARIA</h3><div className="space-y-2">{['Plan my day','What tasks do I have today?','Add a React practice session at 7 pm','How much free time do I have?','Help — what can you do?'].map(q=><button key={q} onClick={()=>sendMessage(q)} className="w-full rounded-xl border border-black/10 px-3 py-3 text-left text-xs text-[#766C63] transition hover:border-[#F4511E]/50 hover:text-white">{q}</button>)}</div></div>
               <div className="rounded-2xl border border-black/10 bg-white/80 p-5"><div className="mb-3 flex items-center gap-2 text-[#F4511E]"><CalendarDays size={18}/><h3 className="font-display font-semibold text-[#171411]">Today's snapshot</h3></div><p className="text-3xl font-bold">{sortedTasks.filter(t=>t.date===todayISO()&&!t.done).length}<span className="ml-2 text-sm font-normal text-[#766C63]">pending tasks</span></p><p className="mt-2 text-xs leading-relaxed text-[#766C63]">ARIA uses the tasks saved in this browser to answer schedule questions.</p></div>
