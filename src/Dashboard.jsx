@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, Bell, CalendarDays, Check, CheckCircle2, Clock3, LayoutDashboard,
   ListTodo, Plus, Sparkles, Target, Trash2, GraduationCap, ChartNoAxesCombined,
@@ -93,6 +93,8 @@ export default function Dashboard() {
   const [message, setMessage] = useState('')
   const [voiceEnabled, setVoiceEnabled] = useState(false)
   const [listening, setListening] = useState(false)
+  const [ariaAlwaysOn, setAriaAlwaysOn] = useState(false)
+  const recognitionRef = useRef(null)
   const [ariaBusy, setAriaBusy] = useState(false)
   const [roadmap, setRoadmap] = useState(() => safeRead(ROADMAP_KEY, null))
   const [roadmapTrack, setRoadmapTrack] = useState('React')
@@ -185,6 +187,15 @@ export default function Dashboard() {
   const liveElapsed = focusSession ? Math.max(0, focusSession.elapsedSeconds + (focusSession.running ? Math.floor((focusNow-focusSession.startedAt)/1000) : 0)) : 0
   const formatDuration = seconds => `${Math.floor(seconds/3600)}h ${Math.floor((seconds%3600)/60)}m`
   const totalTracked = Object.values(trackedSeconds).reduce((sum,value)=>sum+value,0)
+  const focusByDay = Array.from({length:7},(_,index)=>{
+    const day=new Date(); day.setDate(day.getDate()-(6-index))
+    const key=`${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}`
+    const seconds=tasks.filter(task=>task.date===key).reduce((sum,task)=>sum+(trackedSeconds[task.id]||0),0)
+    return {key,label:day.toLocaleDateString('en',{weekday:'short'}),seconds}
+  })
+  const bestFocusDay = focusByDay.reduce((best,day)=>day.seconds>best.seconds?day:best,focusByDay[0])
+  const maxFocusSeconds = Math.max(3600,...focusByDay.map(day=>day.seconds))
+
   const futureDays = futureHorizon
   const projectedHours = Math.round((futureMe.dailyMinutes*futureDays/60)*10)/10
   const futureMilestones = [0.25,0.5,0.75,1].map((ratio,index)=>({label:['Build the foundation','Find your rhythm','Create something real','Review your progress'][index],day:Math.max(1,Math.round(futureDays*ratio))}))
@@ -351,18 +362,33 @@ export default function Dashboard() {
     }
     window.setTimeout(() => { respond(reply); setAriaBusy(false) }, 250)
   }
-  function startVoice() {
+  function startVoice(always = false) {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!Recognition) { respond("Voice input isn't supported in this browser. You can still type to me here."); return }
+    if (recognitionRef.current) { try { recognitionRef.current.stop() } catch {} }
     const recognition = new Recognition()
+    recognitionRef.current = recognition
     recognition.lang = 'en-IN'
     recognition.interimResults = false
+    recognition.continuous = !!always
     recognition.onstart = () => setListening(true)
-    recognition.onend = () => setListening(false)
-    recognition.onerror = () => { setListening(false); respond("I couldn't catch that. Please try again or type your request.") }
-    recognition.onresult = event => sendMessage(event.results[0][0].transcript)
-    recognition.start()
+    recognition.onend = () => {
+      setListening(false)
+      if (always && ariaAlwaysOn) window.setTimeout(() => { try { recognition.start() } catch {} }, 600)
+    }
+    recognition.onerror = () => setListening(false)
+    recognition.onresult = event => {
+      const result = event.results[event.results.length - 1]
+      if (result?.isFinal) sendMessage(result[0].transcript)
+    }
+    try { recognition.start() } catch { setListening(false) }
   }
+  useEffect(() => {
+    if (ariaAlwaysOn) startVoice(true)
+    else if (recognitionRef.current) { try { recognitionRef.current.stop() } catch {} }
+    return () => { try { recognitionRef.current?.stop() } catch {} }
+  }, [ariaAlwaysOn])
+
   function shiftDate(amount) {
     const d = new Date(selectedDate + 'T12:00:00')
     d.setDate(d.getDate() + amount)
@@ -479,7 +505,7 @@ export default function Dashboard() {
 
           {active === 'aria' && <section className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(260px,.8fr)]">
             <div className="flex min-h-[560px] flex-col overflow-hidden rounded-2xl border border-black/10 bg-white/80">
-              <div className="flex items-center justify-between border-b border-black/10 p-5"><div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-[#F4511E]/15 text-[#F4511E]"><Sparkles size={22}/></div><div><h2 className="font-display text-lg font-semibold">ARIA</h2><p className="text-xs text-[#766C63]">Adaptive Resource & Intelligent Assistant · Local demo</p></div></div><button onClick={()=>setVoiceEnabled(v=>!v)} aria-label={voiceEnabled?'Turn voice off':'Turn voice on'} className={`rounded-lg border p-2 ${voiceEnabled?'border-[#F4511E]/50 text-[#F4511E]':'border-black/10 text-[#766C63]'}`}>{voiceEnabled?<Volume2 size={18}/>:<VolumeX size={18}/>}</button></div>
+              <div className="flex items-center justify-between border-b border-black/10 p-5"><div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-[#F4511E]/15 text-[#F4511E]"><Sparkles size={22}/></div><div><h2 className="font-display text-lg font-semibold">ARIA</h2><p className="text-xs text-[#766C63]">Adaptive Resource & Intelligent Assistant · Local demo</p></div></div><div className="flex items-center gap-2"><button onClick={()=>setVoiceEnabled(v=>!v)} aria-label="Toggle spoken replies" className={`rounded-lg border p-2 ${voiceEnabled?'border-[#F4511E]/50 text-[#F4511E]':'border-black/10 text-[#766C63]'}`}>{voiceEnabled?<Volume2 size={18}/>:<VolumeX size={18}/>}</button><button onClick={()=>setAriaAlwaysOn(v=>!v)} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${ariaAlwaysOn?'border-[#F4511E] bg-[#F4511E] text-white':'border-black/10 text-[#766C63]'}`}>{ariaAlwaysOn?'Listening · Stop':'Enable hands-free'}</button></div></div>
               <div className="flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">{chat.map((item,index)=><div key={index} className={`flex gap-3 ${item.role==='user'?'justify-end':''}`}>{item.role==='assistant'&&<div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#F4511E]/15 text-[#F4511E]"><Bot size={17}/></div>}<div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${item.role==='user'?'bg-[#F4511E] text-white':'border border-black/10 bg-[#F5F0E8]/70 text-[#37312B]'}`}>{item.text}</div>{item.role==='user'&&<div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/10 text-[#766C63]"><User size={17}/></div>}</div>)}{ariaBusy&&<p className="pl-11 text-xs text-[#766C63]">ARIA is thinking…</p>}</div>
               <form onSubmit={e=>{e.preventDefault();sendMessage()}} className="flex items-center gap-2 border-t border-black/10 p-4"><button type="button" onClick={startVoice} aria-label="Use voice input" className={`rounded-xl border p-3 ${listening?'border-red-400 text-red-300':'border-black/10 text-[#766C63] hover:text-white'}`}><Mic size={18}/></button><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Ask ARIA or give a task command…" className="min-w-0 flex-1 rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm outline-none focus:border-[#F4511E]"/><button type="submit" disabled={!message.trim()||ariaBusy} aria-label="Send message" className="rounded-xl bg-[#F4511E] p-3 text-white disabled:opacity-40"><Send size={18}/></button></form>
             </div>
@@ -512,6 +538,12 @@ export default function Dashboard() {
               </article>})}</div>}
           </section>}
           {active === 'progress' && <section className="space-y-5">
+            <section className="rounded-2xl border border-black/10 bg-white/80 p-5 sm:p-6">
+              <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.18em] text-[#F4511E]">Actual focus tracking</p><h3 className="mt-1 font-display text-xl font-semibold">Your last 7 days</h3><p className="mt-1 text-xs text-[#766C63]">Recorded focus sessions grouped by task date. No sample data.</p></div><div className="text-right"><p className="font-display text-3xl font-bold text-[#F4511E]">{formatDuration(totalTracked)}</p><p className="text-[11px] text-[#766C63]">All-time recorded focus</p></div></div>
+              <div className="mt-6 grid grid-cols-7 items-end gap-2 sm:gap-4" role="img" aria-label="Actual focus time over the last seven days">{focusByDay.map(day=><div key={day.key} className="flex min-w-0 flex-col items-center gap-2"><span className="text-[10px] tabular-nums text-[#766C63]">{day.seconds?Math.round(day.seconds/60)+'m':'—'}</span><div className="flex h-32 w-full items-end overflow-hidden rounded-t-lg bg-[#EAE1D6]"><div className="w-full rounded-t-lg bg-[#F4511E]" style={{height:Math.max(day.seconds?5:0,day.seconds/maxFocusSeconds*100)+'%'}}/></div><span className="text-[10px] text-[#766C63]">{day.label}</span></div>)}</div>
+              <div className="mt-4 border-t border-black/10 pt-4 text-xs text-[#766C63]">Best day: <strong className="text-[#171411]">{bestFocusDay.seconds?bestFocusDay.label+' · '+formatDuration(bestFocusDay.seconds):'No sessions recorded yet'}</strong></div>
+              {!totalTracked&&<p className="mt-3 rounded-lg bg-[#F4511E]/5 p-3 text-xs text-[#766C63]">Start a focus session from Overview to build your real activity graph.</p>}
+            </section>
             <div><h2 className="font-display text-xl font-semibold">Your progress, at a glance.</h2><p className="mt-1 text-sm text-[#766C63]">A clearer picture of the effort you're putting in.</p></div>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Stat label="Total tasks" value={tasks.length} icon={ListTodo}/><Stat label="Tasks completed" value={tasks.filter(t=>t.done).length} icon={CheckCircle2}/><Stat label="Dreams in progress" value={dreams.length} icon={Target}/><Stat label="Learning milestones" value={roadmap?roadmap.steps.filter(s=>s.done).length+'/'+roadmap.steps.length:'0'} icon={GraduationCap}/></div>
             <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-2xl border border-black/10 bg-white/80 p-5"><h3 className="font-display text-lg font-semibold">Task completion</h3><p className="mt-1 text-xs text-[#766C63]">Across all tasks saved on this device</p><div className="my-5 flex items-end gap-3"><span className="font-display text-4xl font-bold text-[#F4511E]">{tasks.length?Math.round(tasks.filter(t=>t.done).length/tasks.length*100):0}%</span><span className="pb-1 text-xs text-[#766C63]">{tasks.filter(t=>t.done).length} completed · {tasks.filter(t=>!t.done).length} remaining</span></div><div className="h-3 overflow-hidden rounded-full bg-[#EAE1D6]"><div className="h-full rounded-full bg-[#F4511E]" style={{width:(tasks.length?tasks.filter(t=>t.done).length/tasks.length*100:0)+'%'}}/></div></section>
