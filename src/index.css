@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-html { scroll-behavior:smooth; scroll-padding-top:5rem; }
+html { scroll-behavior:smooth; scroll-padding-top:5rem; -webkit-text-size-adjust:100%; }
 body { @apply bg-ivory text-charcoal font-sans antialiased overflow-x-hidden; }
 h1,h2,h3 { @apply font-display; }
 :focus-visible { outline:2px solid #F4511E; outline-offset:3px; border-radius:6px; }
@@ -21,4 +21,13 @@ h1,h2,h3 { @apply font-display; }
  html { scroll-behavior:auto; }
  .hand { animation:none; }
  *,*::before,*::after { transition-duration:.01ms !important; animation-duration:.01ms !important; }
+}
+
+/* Small-screen ergonomics */
+@media (max-width: 639px) {
+  input, select, textarea, button { touch-action: manipulation; }
+  .section { padding-top:4.5rem; padding-bottom:4.5rem; }
+}
+@supports (padding: max(0px)) {
+  body { padding-bottom: env(safe-area-inset-bottom); }
 }
