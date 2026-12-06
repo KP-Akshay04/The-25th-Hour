@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft, Bell, CalendarDays, Check, CheckCircle2, Clock3, LayoutDashboard,
   ListTodo, Plus, Sparkles, Target, Trash2, GraduationCap, ChartNoAxesCombined,
@@ -14,6 +14,7 @@ const ROADMAP_KEY = 'the-25th-hour.learning-roadmap.v1'
 const DREAMS_KEY = 'the-25th-hour.dreams.v1'
 const SETTINGS_KEY = 'the-25th-hour.settings.v1'
 const FIRED_REMINDERS_KEY = 'the-25th-hour.fired-reminders.v1'
+const ARIA_VOICE_REMINDERS_KEY = 'the-25th-hour.aria-voice-reminders.v1'
 const MISSED_KEY = 'the-25th-hour.missed-opportunities.v1'
 const SESSION_KEY = 'the-25th-hour.focus-session.v1'
 const TRACKED_KEY = 'the-25th-hour.tracked-seconds.v1'
@@ -93,6 +94,15 @@ export default function Dashboard() {
   const [message, setMessage] = useState('')
   const [voiceEnabled, setVoiceEnabled] = useState(false)
   const [listening, setListening] = useState(false)
+  const [ariaAlwaysOn, setAriaAlwaysOn] = useState(false)
+  const recognitionRef = useRef(null)
+  const wakeEnabledRef = useRef(false)
+  const awaitingCommandRef = useRef(false)
+  const conversationModeRef = useRef(false)
+  const restartTimerRef = useRef(null)
+  const idleTimerRef = useRef(null)
+  const [ariaStatus, setAriaStatus] = useState('Inactive')
+  const [ariaError, setAriaError] = useState('')
   const [ariaBusy, setAriaBusy] = useState(false)
   const [roadmap, setRoadmap] = useState(() => safeRead(ROADMAP_KEY, null))
   const [roadmapTrack, setRoadmapTrack] = useState('React')
@@ -109,7 +119,7 @@ export default function Dashboard() {
   const [futureMessage, setFutureMessage] = useState(false)
   const [dreamForm, setDreamForm] = useState({ title:'', description:'', targetDate:'', milestones:'' })
   const [showDreamForm, setShowDreamForm] = useState(false)
-  const [settings, setSettings] = useState(() => safeRead(SETTINGS_KEY, { notificationsEnabled:false }))
+  const [settings, setSettings] = useState(() => ({ notificationsEnabled:false, proactiveVoiceEnabled:true, ...safeRead(SETTINGS_KEY, {}) }))
   const [notificationPermission, setNotificationPermission] = useState(() => typeof Notification === 'undefined' ? 'unsupported' : Notification.permission)
 
   useEffect(() => { localStorage.setItem(TASKS_KEY, JSON.stringify(tasks)) }, [tasks])
@@ -155,6 +165,50 @@ export default function Dashboard() {
     return () => window.clearInterval(timer)
   }, [tasks, settings.notificationsEnabled, notificationPermission])
 
+  // ARIA proactively speaks task reminders while the dashboard is open.
+  // This is independent of wake-phrase/conversation mode and defaults to enabled.
+  useEffect(() => {
+    if (settings.proactiveVoiceEnabled === false || !('speechSynthesis' in window)) return
+    const checkVoiceReminders = () => {
+      const now = new Date()
+      const fired = safeRead(ARIA_VOICE_REMINDERS_KEY, {})
+      let changed = false
+      tasks.forEach(task => {
+        if (task.done || !task.date || !task.start) return
+        const [year, month, day] = task.date.split('-').map(Number)
+        const [hour, minute] = task.start.split(':').map(Number)
+        const due = new Date(year, month - 1, day, hour, minute)
+        const minutesUntil = Math.round((due.getTime() - now.getTime()) / 60000)
+        if (minutesUntil > 10 || minutesUntil < -2) return
+        const stage = minutesUntil > 0 ? 'before' : 'start'
+        const key = `${task.id}:${task.date}:${task.start}:${stage}`
+        if (fired[key]) return
+        const message = stage === 'before'
+          ? `A quick reminder. ${task.title} starts in ${minutesUntil} minutes.`
+          : `It's time for ${task.title}. Your activity is scheduled to start now.`
+        try {
+          window.speechSynthesis.cancel()
+          const utterance = new SpeechSynthesisUtterance(message)
+          utterance.rate = 1
+          window.speechSynthesis.speak(utterance)
+          fired[key] = true
+          changed = true
+        } catch (error) {
+          console.warn('ARIA could not speak a proactive reminder:', error)
+        }
+      })
+      if (changed) localStorage.setItem(ARIA_VOICE_REMINDERS_KEY, JSON.stringify(fired))
+    }
+    checkVoiceReminders()
+    const timer = window.setInterval(checkVoiceReminders, 15000)
+    const onVisible = () => { if (document.visibilityState === 'visible') checkVoiceReminders() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [tasks, settings.proactiveVoiceEnabled])
+
   const sortedTasks = useMemo(() => [...tasks].sort((a,b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start)), [tasks])
   const todaysTasks = sortedTasks.filter(t => t.date === selectedDate)
   const completed = todaysTasks.filter(t => t.done).length
@@ -185,6 +239,15 @@ export default function Dashboard() {
   const liveElapsed = focusSession ? Math.max(0, focusSession.elapsedSeconds + (focusSession.running ? Math.floor((focusNow-focusSession.startedAt)/1000) : 0)) : 0
   const formatDuration = seconds => `${Math.floor(seconds/3600)}h ${Math.floor((seconds%3600)/60)}m`
   const totalTracked = Object.values(trackedSeconds).reduce((sum,value)=>sum+value,0)
+  const focusByDay = Array.from({length:7},(_,index)=>{
+    const day=new Date(); day.setDate(day.getDate()-(6-index))
+    const key=`${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}`
+    const seconds=tasks.filter(task=>task.date===key).reduce((sum,task)=>sum+(trackedSeconds[task.id]||0),0)
+    return {key,label:day.toLocaleDateString('en',{weekday:'short'}),seconds}
+  })
+  const bestFocusDay = focusByDay.reduce((best,day)=>day.seconds>best.seconds?day:best,focusByDay[0])
+  const maxFocusSeconds = Math.max(3600,...focusByDay.map(day=>day.seconds))
+
   const futureDays = futureHorizon
   const projectedHours = Math.round((futureMe.dailyMinutes*futureDays/60)*10)/10
   const futureMilestones = [0.25,0.5,0.75,1].map((ratio,index)=>({label:['Build the foundation','Find your rhythm','Create something real','Review your progress'][index],day:Math.max(1,Math.round(futureDays*ratio))}))
@@ -327,19 +390,24 @@ export default function Dashboard() {
       const list = sortedTasks.filter(t => t.date === todayISO() && !t.done)
       reply = list.length ? `You have ${list.length} pending task(s) today. Your open time depends on the gaps between these scheduled blocks: ${list.map(t=>t.start+'–'+t.end).join(', ')}.` : "Your calendar has no pending tasks today. This is a good opportunity to work on a personal goal."
     } else {
-      const addMatch = text.match(/^(?:please\s+)?(?:add|create|schedule)\s+(?:a\s+)?(?:task\s+)?(.+?)(?:\s+at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm))?$/i)
+      const addMatch = text.match(/^(?:please\s+)?(?:add|create|schedule)\s+(?:a\s+)?(?:task\s+)?(.+)$/i)
       if (addMatch) {
-        const title = addMatch[1].trim().replace(/[.!?]+$/,'')
+        let title = addMatch[1].trim().replace(/[.!?]+$/,'')
         let hour = 9, minute = 0
-        if (addMatch[2]) {
-          hour = Number(addMatch[2]) % 12
-          minute = Number(addMatch[3] || 0)
-          if (addMatch[4].toLowerCase() === 'pm') hour += 12
+        const timeMatch = title.match(/\s+(?:at|on)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i)
+        if (timeMatch) {
+          title = title.slice(0, timeMatch.index).trim()
+          hour = Number(timeMatch[1])
+          minute = Number(timeMatch[2] || 0)
+          const meridiem = (timeMatch[3] || '').toLowerCase()
+          if (meridiem === 'pm' && hour < 12) hour += 12
+          if (meridiem === 'am' && hour === 12) hour = 0
         }
         const start = `${String(hour).padStart(2,'0')}:${String(minute).padStart(2,'0')}`
         const endHour = (hour + 1) % 24
         const end = `${String(endHour).padStart(2,'0')}:${String(minute).padStart(2,'0')}`
-        if (title && title.length < 100) {
+        if (hour > 23 || minute > 59) reply = "That time doesn't look valid. Please say a time like 1:00 PM or 13:00."
+        else if (title && title.length < 100) {
           setTasks(current => [...current, { id:globalThis.crypto?.randomUUID?.() || String(Date.now()), title, description:'Added with ARIA', date:todayISO(), start, end, category:'Personal', priority:'Medium', reminder:false, done:false, createdAt:new Date().toISOString() }])
           reply = `Done — I've added “${title}” to today at ${formatTime(start)}. I set aside one hour; you can edit the duration in My Day.`
         } else reply = "Please give me a shorter task name so I can add it."
@@ -351,18 +419,182 @@ export default function Dashboard() {
     }
     window.setTimeout(() => { respond(reply); setAriaBusy(false) }, 250)
   }
+  function clearConversationTimers() {
+    if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current)
+    if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current)
+    restartTimerRef.current = null
+    idleTimerRef.current = null
+  }
+  function armConversationTimeout() {
+    if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current)
+    idleTimerRef.current = window.setTimeout(() => {
+      conversationModeRef.current = false
+      awaitingCommandRef.current = false
+      setAriaStatus('Back to listening for “Hey ARIA”')
+    }, 25000)
+  }
+  function stopWakePhrase() {
+    wakeEnabledRef.current = false
+    conversationModeRef.current = false
+    awaitingCommandRef.current = false
+    clearConversationTimers()
+    if (recognitionRef.current) {
+      recognitionRef.current.onend = null
+      try { recognitionRef.current.stop() } catch {}
+      recognitionRef.current = null
+    }
+    setAriaAlwaysOn(false)
+    setListening(false)
+    setAriaStatus('Inactive')
+  }
   function startVoice() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
-    if (!Recognition) { respond("Voice input isn't supported in this browser. You can still type to me here."); return }
+    if (!Recognition) {
+      setAriaError("Voice input isn't supported in this browser. Try the latest Google Chrome, or type your message.")
+      setAriaStatus('Voice unavailable')
+      return
+    }
+    setAriaError('')
+    if (recognitionRef.current) { try { recognitionRef.current.stop() } catch {} }
     const recognition = new Recognition()
+    recognitionRef.current = recognition
     recognition.lang = 'en-IN'
     recognition.interimResults = false
-    recognition.onstart = () => setListening(true)
-    recognition.onend = () => setListening(false)
-    recognition.onerror = () => { setListening(false); respond("I couldn't catch that. Please try again or type your request.") }
-    recognition.onresult = event => sendMessage(event.results[0][0].transcript)
-    recognition.start()
+    recognition.continuous = false
+    recognition.onstart = () => { setListening(true); setAriaStatus('Listening for your command') }
+    recognition.onend = () => { setListening(false); setAriaStatus('Inactive') }
+    recognition.onerror = event => {
+      setListening(false)
+      const messages = {
+        'not-allowed':'Microphone access is blocked. Allow microphone access in your browser settings.',
+        'service-not-allowed':'Your browser speech service is unavailable for this session.',
+        'audio-capture':'No microphone was detected. Check your microphone connection.',
+        'network':'The browser speech service reported a network error.',
+        'no-speech':'No speech was detected. Try again.',
+        'aborted':'Voice input was stopped.'
+      }
+      setAriaError(messages[event.error] || 'Voice input stopped. You can try again or type your command.')
+      setAriaStatus('Voice input stopped')
+    }
+    recognition.onresult = event => {
+      const result = event.results[event.results.length - 1]
+      if (result?.isFinal) sendMessage(result[0].transcript)
+    }
+    try { recognition.start() } catch {
+      setListening(false)
+      setAriaStatus('Unable to start')
+      setAriaError('The microphone could not start. Check browser permission and try again.')
+    }
   }
+  function startWakePhrase() {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) {
+      setAriaError("Wake phrase isn't supported by this browser. Try the latest Google Chrome.")
+      setAriaStatus('Voice unavailable')
+      return
+    }
+    setAriaError('')
+    wakeEnabledRef.current = true
+    conversationModeRef.current = false
+    awaitingCommandRef.current = false
+    setVoiceEnabled(true)
+    setAriaAlwaysOn(true)
+    setAriaStatus('Say “Hey ARIA”')
+    const listen = () => {
+      if (!wakeEnabledRef.current) return
+      const recognition = new Recognition()
+      recognitionRef.current = recognition
+      recognition.lang = 'en-IN'
+      recognition.interimResults = false
+      recognition.continuous = false
+      recognition.onstart = () => setListening(true)
+      recognition.onresult = event => {
+        const result = event.results[event.results.length - 1]
+        if (!result?.isFinal) return
+        const heard = result[0].transcript.trim()
+        const normalized = heard.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()
+
+        if (conversationModeRef.current) {
+          if (/\b(?:goodbye|good\s+bye|bye)(?:\s+(?:aria|arya|area))?\b|\b(?:stop listening|end conversation|that s all|thats all)\b/.test(normalized)) {
+            conversationModeRef.current = false
+            if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current)
+            idleTimerRef.current = null
+            setAriaStatus('Back to listening for “Hey ARIA”')
+            respond("Goodbye! Wake phrase mode is active again. Say Hey ARIA whenever you need me.")
+            return
+          }
+          armConversationTimeout()
+          setAriaStatus('Processing command')
+          sendMessage(heard)
+          return
+        }
+
+        const wakeMatch = heard.match(/\b(?:hey|hi)\s+(?:aria|arya|area)\b/i)
+        if (!wakeMatch) return
+        conversationModeRef.current = true
+        armConversationTimeout()
+        // Keep the original speech transcript so time punctuation such as 1:00 PM
+        // and 13:00 survives voice-command parsing.
+        const command = heard.slice(wakeMatch.index + wakeMatch[0].length).trim().replace(/^[,\s]+/, '')
+        if (command) {
+          setAriaStatus('Processing command')
+          sendMessage(command)
+        } else {
+          setAriaStatus('Conversation active')
+          respond("I'm listening. You can keep talking, and I'll respond. Say goodbye ARIA when you're finished.")
+        }
+      }
+      recognition.onerror = event => {
+        setListening(false)
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed' || event.error === 'audio-capture') {
+          wakeEnabledRef.current = false
+          conversationModeRef.current = false
+          clearConversationTimers()
+          setAriaAlwaysOn(false)
+          setAriaStatus('Microphone unavailable')
+          setAriaError(event.error === 'not-allowed' ? 'Microphone permission was denied. Allow it in your browser settings, then enable Hey ARIA again.' : 'The browser could not access its speech service or microphone. You can still use ARIA by typing.')
+        } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+          setAriaError('The speech service interrupted listening. ARIA will try to reconnect.')
+        }
+      }
+      recognition.onend = () => {
+        setListening(false)
+        if (!wakeEnabledRef.current) return
+        if (!conversationModeRef.current) setAriaStatus('Say “Hey ARIA”')
+        if (restartTimerRef.current) window.clearTimeout(restartTimerRef.current)
+        const restartWhenReady = () => {
+          if (!wakeEnabledRef.current) return
+          if ('speechSynthesis' in window && window.speechSynthesis.speaking) {
+            restartTimerRef.current = window.setTimeout(restartWhenReady, 400)
+            return
+          }
+          restartTimerRef.current = window.setTimeout(() => {
+            if (wakeEnabledRef.current) {
+              try { listen() } catch { setAriaError('Could not restart voice listening. Toggle Hey ARIA off and on to retry.') }
+            }
+          }, 350)
+        }
+        restartWhenReady()
+      }
+      try { recognition.start() } catch {
+        setListening(false)
+        if (wakeEnabledRef.current) {
+          setAriaError('The microphone could not start. Check permission, then toggle Hey ARIA off and on.')
+          setAriaStatus('Unable to start')
+        }
+      }
+    }
+    listen()
+  }
+  useEffect(() => {
+    return () => {
+      wakeEnabledRef.current = false
+      conversationModeRef.current = false
+      clearConversationTimers()
+      try { recognitionRef.current?.stop() } catch {}
+    }
+  }, [])
+
   function shiftDate(amount) {
     const d = new Date(selectedDate + 'T12:00:00')
     d.setDate(d.getDate() + amount)
@@ -388,7 +620,7 @@ export default function Dashboard() {
           <div className="flex items-center gap-3"><span className="hidden text-[11px] text-[#766C63] sm:block">Saved on this device</span><div className="grid h-10 w-10 place-items-center rounded-full bg-[#171411] text-sm font-semibold text-[#F5F0E8] ring-2 ring-[#F4511E]/20">A</div></div>
         </header>
 
-        <main className="relative mx-auto max-w-[1440px] p-5 pb-28 sm:p-8 lg:px-10 lg:py-10">
+        <main className="relative mx-auto max-w-[1440px] p-4 pb-28 sm:p-8 lg:px-10 lg:py-10">
           <div className="mb-9 flex flex-wrap items-end justify-between gap-5">
             <div className="max-w-3xl">
               <p className="mb-4 flex items-center gap-3 text-[10px] font-bold uppercase tracking-[.25em] text-[#8A8077]"><span className="h-px w-9 bg-[#F4511E]"/>{formatDate(selectedDate)} <span className="text-[#C0B4A8]">/</span> MAKE IT COUNT</p>
@@ -479,13 +711,15 @@ export default function Dashboard() {
 
           {active === 'aria' && <section className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(260px,.8fr)]">
             <div className="flex min-h-[560px] flex-col overflow-hidden rounded-2xl border border-black/10 bg-white/80">
-              <div className="flex items-center justify-between border-b border-black/10 p-5"><div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-[#F4511E]/15 text-[#F4511E]"><Sparkles size={22}/></div><div><h2 className="font-display text-lg font-semibold">ARIA</h2><p className="text-xs text-[#766C63]">Adaptive Resource & Intelligent Assistant · Local demo</p></div></div><button onClick={()=>setVoiceEnabled(v=>!v)} aria-label={voiceEnabled?'Turn voice off':'Turn voice on'} className={`rounded-lg border p-2 ${voiceEnabled?'border-[#F4511E]/50 text-[#F4511E]':'border-black/10 text-[#766C63]'}`}>{voiceEnabled?<Volume2 size={18}/>:<VolumeX size={18}/>}</button></div>
+              <div className="flex items-center justify-between border-b border-black/10 p-5"><div className="flex items-center gap-3"><div className="grid h-11 w-11 place-items-center rounded-xl bg-[#F4511E]/15 text-[#F4511E]"><Sparkles size={22}/></div><div><h2 className="font-display text-lg font-semibold">ARIA</h2><p className="text-xs text-[#766C63]">Adaptive Resource & Intelligent Assistant · Local demo</p></div></div><div className="flex items-center gap-2"><button onClick={()=>setVoiceEnabled(v=>!v)} aria-label="Toggle spoken replies" className={`rounded-lg border p-2 ${voiceEnabled?'border-[#F4511E]/50 text-[#F4511E]':'border-black/10 text-[#766C63]'}`}>{voiceEnabled?<Volume2 size={18}/>:<VolumeX size={18}/>}</button><button onClick={()=>ariaAlwaysOn?stopWakePhrase():startWakePhrase()} aria-pressed={ariaAlwaysOn} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${ariaAlwaysOn?'border-[#F4511E] bg-[#F4511E] text-white':'border-black/10 text-[#766C63]'}`}>{ariaAlwaysOn?'Hey ARIA · Stop':'Enable Hey ARIA'}</button></div></div>
+              <div className="border-b border-black/10 bg-[#F5F0E8] px-5 py-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-semibold text-[#37312B]">{ariaAlwaysOn ? (listening ? (conversationModeRef.current ? 'Conversation active · ARIA is listening' : 'Listening for “Hey ARIA”') : ariaStatus) : ariaStatus}</p><span className="text-[10px] text-[#766C63]">Wake phrase: “Hey ARIA”</span></div>{ariaError&&<p role="alert" className="mt-2 text-xs leading-relaxed text-red-700">{ariaError}</p>}</div>
               <div className="flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">{chat.map((item,index)=><div key={index} className={`flex gap-3 ${item.role==='user'?'justify-end':''}`}>{item.role==='assistant'&&<div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#F4511E]/15 text-[#F4511E]"><Bot size={17}/></div>}<div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-4 py-3 text-sm leading-relaxed ${item.role==='user'?'bg-[#F4511E] text-white':'border border-black/10 bg-[#F5F0E8]/70 text-[#37312B]'}`}>{item.text}</div>{item.role==='user'&&<div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/10 text-[#766C63]"><User size={17}/></div>}</div>)}{ariaBusy&&<p className="pl-11 text-xs text-[#766C63]">ARIA is thinking…</p>}</div>
-              <form onSubmit={e=>{e.preventDefault();sendMessage()}} className="flex items-center gap-2 border-t border-black/10 p-4"><button type="button" onClick={startVoice} aria-label="Use voice input" className={`rounded-xl border p-3 ${listening?'border-red-400 text-red-300':'border-black/10 text-[#766C63] hover:text-white'}`}><Mic size={18}/></button><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Ask ARIA or give a task command…" className="min-w-0 flex-1 rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm outline-none focus:border-[#F4511E]"/><button type="submit" disabled={!message.trim()||ariaBusy} aria-label="Send message" className="rounded-xl bg-[#F4511E] p-3 text-white disabled:opacity-40"><Send size={18}/></button></form>
+              <form onSubmit={e=>{e.preventDefault();sendMessage()}} className="flex items-center gap-2 border-t border-black/10 p-4"><button type="button" onClick={startVoice} aria-label="Use one-time voice input" className={`rounded-xl border p-3 ${listening?'border-red-400 text-red-500':'border-black/10 text-[#766C63] hover:text-[#F4511E]'}`}><Mic size={18}/></button><input value={message} onChange={e=>setMessage(e.target.value)} placeholder="Ask ARIA or give a task command…" className="min-w-0 flex-1 rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm outline-none focus:border-[#F4511E]"/><button type="submit" disabled={!message.trim()||ariaBusy} aria-label="Send message" className="rounded-xl bg-[#F4511E] p-3 text-white disabled:opacity-40"><Send size={18}/></button></form>
             </div>
             <div className="space-y-4"><div className="rounded-[1.4rem] border border-black/10 bg-white/80 p-6 shadow-[0_18px_45px_-35px_rgba(0,0,0,.35)] transition hover:-translate-y-0.5 hover:shadow-[0_22px_50px_-35px_rgba(0,0,0,.4)]"><h3 className="mb-3 font-display font-semibold">Try asking ARIA</h3><div className="space-y-2">{['Plan my day','What tasks do I have today?','Add a React practice session at 7 pm','How much free time do I have?','Help — what can you do?'].map(q=><button key={q} onClick={()=>sendMessage(q)} className="w-full rounded-xl border border-black/10 px-3 py-3 text-left text-xs text-[#766C63] transition hover:border-[#F4511E]/50 hover:text-white">{q}</button>)}</div></div>
               <div className="rounded-2xl border border-black/10 bg-white/80 p-5"><div className="mb-3 flex items-center gap-2 text-[#F4511E]"><CalendarDays size={18}/><h3 className="font-display font-semibold text-[#171411]">Today's snapshot</h3></div><p className="text-3xl font-bold">{sortedTasks.filter(t=>t.date===todayISO()&&!t.done).length}<span className="ml-2 text-sm font-normal text-[#766C63]">pending tasks</span></p><p className="mt-2 text-xs leading-relaxed text-[#766C63]">ARIA uses the tasks saved in this browser to answer schedule questions.</p></div>
-              <p className="px-1 text-[11px] leading-relaxed text-[#766C63]">Demo limitation: ARIA currently uses local command logic and your browser's speech features. It is not connected to a live AI service or cloud account. Voice input depends on browser support and permission.</p>
+              <p className="px-1 text-[11px] leading-relaxed text-[#766C63]">Demo limitation: ARIA currently uses local command logic and your browser's speech features. It is not connected to a live AI service or cloud account.</p>
+              <p className="px-1 text-[11px] leading-relaxed text-[#766C63]">Say “Hey ARIA” once to start a conversation, then give multiple commands without repeating the wake phrase. Say “Goodbye ARIA” to return to wake-word mode, or leave it idle for 25 seconds. The microphone and browser speech recognition stay active only while this dashboard is open. Recognition support varies by browser and may use an online speech service; it is not guaranteed to work offline or while the tab is closed. You can turn it off at any time.</p>
             </div>
           </section>}
           {active === 'learning' && <section className="space-y-5">
@@ -512,6 +746,12 @@ export default function Dashboard() {
               </article>})}</div>}
           </section>}
           {active === 'progress' && <section className="space-y-5">
+            <section className="rounded-2xl border border-black/10 bg-white/80 p-5 sm:p-6">
+              <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[.18em] text-[#F4511E]">Actual focus tracking</p><h3 className="mt-1 font-display text-xl font-semibold">Your last 7 days</h3><p className="mt-1 text-xs text-[#766C63]">Recorded focus sessions grouped by task date. No sample data.</p></div><div className="text-right"><p className="font-display text-3xl font-bold text-[#F4511E]">{formatDuration(totalTracked)}</p><p className="text-[11px] text-[#766C63]">All-time recorded focus</p></div></div>
+              <div className="mt-6 grid grid-cols-7 items-end gap-2 sm:gap-4" role="img" aria-label="Actual focus time over the last seven days">{focusByDay.map(day=><div key={day.key} className="flex min-w-0 flex-col items-center gap-2"><span className="text-[10px] tabular-nums text-[#766C63]">{day.seconds?Math.round(day.seconds/60)+'m':'—'}</span><div className="flex h-32 w-full items-end overflow-hidden rounded-t-lg bg-[#EAE1D6]"><div className="w-full rounded-t-lg bg-[#F4511E]" style={{height:Math.max(day.seconds?5:0,day.seconds/maxFocusSeconds*100)+'%'}}/></div><span className="text-[10px] text-[#766C63]">{day.label}</span></div>)}</div>
+              <div className="mt-4 border-t border-black/10 pt-4 text-xs text-[#766C63]">Best day: <strong className="text-[#171411]">{bestFocusDay.seconds?bestFocusDay.label+' · '+formatDuration(bestFocusDay.seconds):'No sessions recorded yet'}</strong></div>
+              {!totalTracked&&<p className="mt-3 rounded-lg bg-[#F4511E]/5 p-3 text-xs text-[#766C63]">Start a focus session from Overview to build your real activity graph.</p>}
+            </section>
             <div><h2 className="font-display text-xl font-semibold">Your progress, at a glance.</h2><p className="mt-1 text-sm text-[#766C63]">A clearer picture of the effort you're putting in.</p></div>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Stat label="Total tasks" value={tasks.length} icon={ListTodo}/><Stat label="Tasks completed" value={tasks.filter(t=>t.done).length} icon={CheckCircle2}/><Stat label="Dreams in progress" value={dreams.length} icon={Target}/><Stat label="Learning milestones" value={roadmap?roadmap.steps.filter(s=>s.done).length+'/'+roadmap.steps.length:'0'} icon={GraduationCap}/></div>
             <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-2xl border border-black/10 bg-white/80 p-5"><h3 className="font-display text-lg font-semibold">Task completion</h3><p className="mt-1 text-xs text-[#766C63]">Across all tasks saved on this device</p><div className="my-5 flex items-end gap-3"><span className="font-display text-4xl font-bold text-[#F4511E]">{tasks.length?Math.round(tasks.filter(t=>t.done).length/tasks.length*100):0}%</span><span className="pb-1 text-xs text-[#766C63]">{tasks.filter(t=>t.done).length} completed · {tasks.filter(t=>!t.done).length} remaining</span></div><div className="h-3 overflow-hidden rounded-full bg-[#EAE1D6]"><div className="h-full rounded-full bg-[#F4511E]" style={{width:(tasks.length?tasks.filter(t=>t.done).length/tasks.length*100:0)+'%'}}/></div></section>
@@ -520,6 +760,7 @@ export default function Dashboard() {
           </section>}
           {active === 'settings' && <section className="max-w-2xl space-y-5">
             <div className="rounded-2xl border border-black/10 bg-white/80 p-6 sm:p-8"><div className="mb-2 flex items-center gap-3"><Settings className="text-[#F4511E]" size={25}/><h2 className="font-display text-xl font-semibold">Workspace settings</h2></div><p className="text-sm text-[#766C63]">Choose how your workspace keeps you informed.</p>
+              <div className="mt-6 rounded-xl border border-black/10 p-4"><p className="text-sm font-medium">ARIA proactive voice</p><p className="mt-1 text-xs text-[#766C63]">ARIA speaks automatically 10 minutes before and when scheduled activities begin, even when you haven't started a conversation.</p><label className="mt-3 flex items-center gap-3 text-sm text-[#37312B]"><input type="checkbox" checked={settings.proactiveVoiceEnabled !== false} onChange={e=>setSettings(v=>({...v,proactiveVoiceEnabled:e.target.checked}))} className="h-4 w-4 accent-[#F4511E]"/> Enable proactive spoken reminders</label><p className="mt-2 text-[11px] leading-relaxed text-[#766C63]">The dashboard must remain open. Your browser may require an initial user interaction before it allows spoken audio.</p></div>
               <div className="mt-6 rounded-xl border border-black/10 p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm font-medium">Browser task notifications</p><p className="mt-1 text-xs text-[#766C63]">Show a notification when a task with a reminder reaches its start time.</p></div><span className="rounded-full border border-black/10 px-3 py-1 text-xs text-[#766C63]">{notificationPermission==='granted'?'Permission granted':notificationPermission==='denied'?'Permission blocked':notificationPermission==='unsupported'?'Not supported':'Permission not requested'}</span></div>
                 <div className="mt-4 flex flex-wrap items-center gap-3">{notificationPermission==='granted' ? <label className="flex items-center gap-3 text-sm text-[#37312B]"><input type="checkbox" checked={settings.notificationsEnabled} onChange={e=>setSettings(v=>({...v,notificationsEnabled:e.target.checked}))} className="h-4 w-4 accent-[#F4511E]"/> Enable task notifications</label> : <button onClick={enableNotifications} disabled={notificationPermission==='denied'||notificationPermission==='unsupported'} className="rounded-full bg-[#F4511E] px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">{notificationPermission==='denied'?'Allow notifications in browser settings':'Enable browser notifications'}</button>}</div>
                 <p className="mt-3 text-[11px] leading-relaxed text-[#766C63]">Reminders run only while this dashboard is open. Browser permission is required; background browser throttling may delay delivery. They are not guaranteed when the browser is closed.</p>
@@ -528,19 +769,19 @@ export default function Dashboard() {
             </div>
           </section>}
 
-          {showDreamForm && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4"><form onSubmit={saveDream} className="my-6 w-full max-w-lg rounded-2xl border border-black/10 bg-[#EAE1D6] p-6 shadow-2xl"><div className="mb-5 flex items-center justify-between"><h2 className="font-display text-xl font-semibold">Add a dream</h2><button type="button" onClick={()=>setShowDreamForm(false)} aria-label="Close" className="rounded-lg p-2 text-[#766C63] hover:bg-black/5"><X size={18}/></button></div><label htmlFor="dream-title" className="mb-2 block text-sm text-[#766C63]">Dream or goal</label><input id="dream-title" required value={dreamForm.title} onChange={e=>setDreamForm(v=>({...v,title:e.target.value}))} placeholder="What do you want to achieve?" className="mb-4 w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm outline-none focus:border-[#F4511E]"/><label htmlFor="dream-description" className="mb-2 block text-sm text-[#766C63]">Why does it matter? (optional)</label><textarea id="dream-description" rows="2" value={dreamForm.description} onChange={e=>setDreamForm(v=>({...v,description:e.target.value}))} placeholder="Write a short reminder to yourself..." className="mb-4 w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm"/><label htmlFor="dream-date" className="mb-2 block text-sm text-[#766C63]">Target date (optional)</label><input id="dream-date" type="date" min={todayISO()} value={dreamForm.targetDate} onChange={e=>setDreamForm(v=>({...v,targetDate:e.target.value}))} className="mb-4 w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm"/><label htmlFor="dream-milestones" className="mb-2 block text-sm text-[#766C63]">Milestones (one per line)</label><textarea id="dream-milestones" rows="4" value={dreamForm.milestones} onChange={e=>setDreamForm(v=>({...v,milestones:e.target.value}))} placeholder={'Research the goal\\nCreate a weekly plan\\nComplete the first step'} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm"/><div className="mt-5 flex gap-3"><button type="button" onClick={()=>setShowDreamForm(false)} className="flex-1 rounded-full border border-black/15 px-4 py-3 text-sm">Cancel</button><button type="submit" disabled={!dreamForm.title.trim()} className="flex-1 rounded-full bg-[#F4511E] px-4 py-3 text-sm font-semibold text-white disabled:opacity-40">Save dream</button></div></form></div>}
+          {showDreamForm && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4"><form onSubmit={saveDream} className="my-4 w-full max-w-lg rounded-2xl border border-black/10 bg-[#EAE1D6] p-5 shadow-2xl sm:my-6 sm:p-6"><div className="mb-5 flex items-center justify-between"><h2 className="font-display text-xl font-semibold">Add a dream</h2><button type="button" onClick={()=>setShowDreamForm(false)} aria-label="Close" className="rounded-lg p-2 text-[#766C63] hover:bg-black/5"><X size={18}/></button></div><label htmlFor="dream-title" className="mb-2 block text-sm text-[#766C63]">Dream or goal</label><input id="dream-title" required value={dreamForm.title} onChange={e=>setDreamForm(v=>({...v,title:e.target.value}))} placeholder="What do you want to achieve?" className="mb-4 w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm outline-none focus:border-[#F4511E]"/><label htmlFor="dream-description" className="mb-2 block text-sm text-[#766C63]">Why does it matter? (optional)</label><textarea id="dream-description" rows="2" value={dreamForm.description} onChange={e=>setDreamForm(v=>({...v,description:e.target.value}))} placeholder="Write a short reminder to yourself..." className="mb-4 w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm"/><label htmlFor="dream-date" className="mb-2 block text-sm text-[#766C63]">Target date (optional)</label><input id="dream-date" type="date" min={todayISO()} value={dreamForm.targetDate} onChange={e=>setDreamForm(v=>({...v,targetDate:e.target.value}))} className="mb-4 w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm"/><label htmlFor="dream-milestones" className="mb-2 block text-sm text-[#766C63]">Milestones (one per line)</label><textarea id="dream-milestones" rows="4" value={dreamForm.milestones} onChange={e=>setDreamForm(v=>({...v,milestones:e.target.value}))} placeholder={'Research the goal\\nCreate a weekly plan\\nComplete the first step'} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm"/><div className="mt-5 flex gap-3"><button type="button" onClick={()=>setShowDreamForm(false)} className="flex-1 rounded-full border border-black/15 px-4 py-3 text-sm">Cancel</button><button type="submit" disabled={!dreamForm.title.trim()} className="flex-1 rounded-full bg-[#F4511E] px-4 py-3 text-sm font-semibold text-white disabled:opacity-40">Save dream</button></div></form></div>}
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-start gap-2 overflow-x-auto border-t border-black/10 bg-[#F5F0E8]/95 px-2 py-2 text-[#171411] shadow-[0_-12px_40px_-28px_rgba(0,0,0,.4)] backdrop-blur-xl lg:hidden">{navItems.map(item => {const Icon=item.icon;return <button key={item.id} onClick={()=>setActive(item.id)} aria-label={item.label} className={`flex min-w-[64px] shrink-0 flex-col items-center gap-1 rounded-xl px-2 py-1 text-[10px] ${active===item.id?'bg-[#F4511E]/10 text-[#F4511E]':'text-[#766C63]'}`}><Icon size={19}/><span className="max-w-16 truncate">{item.label}</span></button>})}</nav>
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-start gap-1 overflow-x-auto overscroll-x-contain border-t border-black/10 bg-[#F5F0E8]/95 px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] text-[#171411] shadow-[0_-12px_40px_-28px_rgba(0,0,0,.4)] backdrop-blur-xl [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:hidden">{navItems.map(item => {const Icon=item.icon;return <button key={item.id} onClick={()=>setActive(item.id)} aria-label={item.label} className={`flex min-w-[64px] shrink-0 flex-col items-center gap-1 rounded-xl px-2 py-1 text-[10px] ${active===item.id?'bg-[#F4511E]/10 text-[#F4511E]':'text-[#766C63]'}`}><Icon size={19}/><span className="max-w-16 truncate">{item.label}</span></button>})}</nav>
 
       {showForm && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4" onMouseDown={e => {if(e.target===e.currentTarget)setShowForm(false)}}>
         <form onSubmit={saveTask} className="my-6 w-full max-w-lg rounded-2xl border border-black/10 bg-[#EAE1D6] p-6 shadow-2xl">
           <div className="mb-5 flex items-center justify-between"><h2 className="font-display text-xl font-semibold">{editingId?'Edit task':'Create a task'}</h2><button type="button" onClick={()=>setShowForm(false)} aria-label="Close" className="rounded-lg p-2 text-[#766C63] hover:bg-black/5"><X size={18}/></button></div>
           <label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-title">Task name</label><input id="task-title" autoFocus required value={form.title} onChange={e=>setForm(v=>({...v,title:e.target.value}))} placeholder="What do you want to get done?" className="mb-4 w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm outline-none focus:border-[#F4511E]"/>
           <label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-description">Description (optional)</label><textarea id="task-description" rows="2" value={form.description} onChange={e=>setForm(v=>({...v,description:e.target.value}))} placeholder="Add a few details..." className="mb-4 w-full resize-y rounded-xl border border-black/10 bg-[#F5F0E8] px-4 py-3 text-sm outline-none focus:border-[#F4511E]"/>
-          <div className="mb-4 grid grid-cols-2 gap-3"><div><label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-date">Date</label><input id="task-date" type="date" required value={form.date} onChange={e=>setForm(v=>({...v,date:e.target.value}))} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-3 py-3 text-sm"/></div><div><label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-category">Category</label><select id="task-category" value={form.category} onChange={e=>setForm(v=>({...v,category:e.target.value}))} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-3 py-3 text-sm">{categories.map(c=><option key={c}>{c}</option>)}</select></div></div>
-          <div className="mb-4 grid grid-cols-2 gap-3"><div><label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-start">Start time</label><input id="task-start" type="time" required value={form.start} onChange={e=>setForm(v=>({...v,start:e.target.value}))} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-3 py-3 text-sm"/></div><div><label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-end">End time</label><input id="task-end" type="time" required value={form.end} onChange={e=>setForm(v=>({...v,end:e.target.value}))} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-3 py-3 text-sm"/></div></div>
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2"><div><label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-date">Date</label><input id="task-date" type="date" required value={form.date} onChange={e=>setForm(v=>({...v,date:e.target.value}))} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-3 py-3 text-sm"/></div><div><label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-category">Category</label><select id="task-category" value={form.category} onChange={e=>setForm(v=>({...v,category:e.target.value}))} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-3 py-3 text-sm">{categories.map(c=><option key={c}>{c}</option>)}</select></div></div>
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2"><div><label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-start">Start time</label><input id="task-start" type="time" required value={form.start} onChange={e=>setForm(v=>({...v,start:e.target.value}))} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-3 py-3 text-sm"/></div><div><label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-end">End time</label><input id="task-end" type="time" required value={form.end} onChange={e=>setForm(v=>({...v,end:e.target.value}))} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-3 py-3 text-sm"/></div></div>
           <div className="mb-5"><label className="mb-2 block text-sm text-[#766C63]" htmlFor="task-priority">Priority</label><select id="task-priority" value={form.priority} onChange={e=>setForm(v=>({...v,priority:e.target.value}))} className="w-full rounded-xl border border-black/10 bg-[#F5F0E8] px-3 py-3 text-sm">{priorities.map(p=><option key={p}>{p}</option>)}</select></div>
           {form.end<=form.start && <p className="mb-4 text-xs text-red-300">End time must be later than start time.</p>}
           <label className="mb-6 flex items-center gap-3 text-sm text-[#766C63]"><input type="checkbox" checked={form.reminder} onChange={e=>setForm(v=>({...v,reminder:e.target.checked}))} className="h-4 w-4 accent-[#F4511E]"/> Notify me at the task start time (enable notifications in Settings)</label>
