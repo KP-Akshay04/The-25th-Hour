@@ -401,7 +401,7 @@ export default function Dashboard() {
         </main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-black/10 bg-[#171411]/95 px-1 py-2 backdrop-blur-xl lg:hidden">{navItems.slice(0,5).map(item => {const Icon=item.icon;return <button key={item.id} onClick={()=>setActive(item.id)} aria-label={item.label} className={`flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1 text-[10px] ${active===item.id?'bg-[#F4511E]/10 text-[#F4511E]':'text-[#766C63]'}`}><Icon size={19}/><span className="max-w-16 truncate">{item.label}</span></button>})}</nav>
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex justify-around border-t border-black/10 bg-[#F5F0E8]/95 px-1 py-2 text-[#171411] shadow-[0_-12px_40px_-28px_rgba(0,0,0,.4)] backdrop-blur-xl lg:hidden">{navItems.slice(0,5).map(item => {const Icon=item.icon;return <button key={item.id} onClick={()=>setActive(item.id)} aria-label={item.label} className={`flex min-w-0 flex-col items-center gap-1 rounded-xl px-2 py-1 text-[10px] ${active===item.id?'bg-[#F4511E]/10 text-[#F4511E]':'text-[#766C63]'}`}><Icon size={19}/><span className="max-w-16 truncate">{item.label}</span></button>})}</nav>
 
       {showForm && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/70 p-4" onMouseDown={e => {if(e.target===e.currentTarget)setShowForm(false)}}>
         <form onSubmit={saveTask} className="my-6 w-full max-w-lg rounded-2xl border border-black/10 bg-[#EAE1D6] p-6 shadow-2xl">
