@@ -4,7 +4,8 @@ import {
   ListTodo, Plus, Sparkles, Target, Trash2, GraduationCap, ChartNoAxesCombined,
   Settings, X, Pencil, ChevronLeft, ChevronRight, AlarmClock, CalendarCheck,
   MessageCircle, Mic, Volume2, VolumeX, Send, Bot, User, Sparkle,
-  BookOpen, ExternalLink, Trophy, RotateCcw, Flag, PlusCircle, CalendarRange
+  BookOpen, ExternalLink, Trophy, RotateCcw, Flag, PlusCircle, CalendarRange,
+  AlertTriangle, RefreshCw, Lightbulb, History, TrendingUp
 } from 'lucide-react'
 
 const TASKS_KEY = 'the-25th-hour.tasks.v2'
@@ -13,6 +14,8 @@ const ROADMAP_KEY = 'the-25th-hour.learning-roadmap.v1'
 const DREAMS_KEY = 'the-25th-hour.dreams.v1'
 const SETTINGS_KEY = 'the-25th-hour.settings.v1'
 const FIRED_REMINDERS_KEY = 'the-25th-hour.fired-reminders.v1'
+const MISSED_KEY = 'the-25th-hour.missed-opportunities.v1'
+const missedReasons = ['Poor time management','Distractions','Unexpected work','Lack of preparation','Low priority','Other']
 const roadmapTemplates = {
   React: [
     ['Foundations of the web','Understand HTML, CSS, JavaScript and how the browser builds a page','MDN Web Docs','https://developer.mozilla.org/en-US/docs/Learn'],
@@ -55,6 +58,7 @@ const navItems = [
   { id: 'learning', label: 'Learning Roadmap', icon: GraduationCap },
   { id: 'dreams', label: 'My Dreams', icon: Target },
   { id: 'progress', label: 'Progress', icon: ChartNoAxesCombined },
+  { id: 'missed', label: 'Missed Opportunities', icon: AlertTriangle },
   { id: 'settings', label: 'Settings', icon: Settings }
 ]
 const todayISO = () => {
@@ -90,6 +94,8 @@ export default function Dashboard() {
   const [roadmapTrack, setRoadmapTrack] = useState('React')
   const [roadmapPace, setRoadmapPace] = useState('4 weeks')
   const [dreams, setDreams] = useState(() => safeRead(DREAMS_KEY, []))
+  const [missedRecords, setMissedRecords] = useState(() => safeRead(MISSED_KEY, []))
+  const [missedReasonDrafts, setMissedReasonDrafts] = useState({})
   const [dreamForm, setDreamForm] = useState({ title:'', description:'', targetDate:'', milestones:'' })
   const [showDreamForm, setShowDreamForm] = useState(false)
   const [settings, setSettings] = useState(() => safeRead(SETTINGS_KEY, { notificationsEnabled:false }))
@@ -99,6 +105,7 @@ export default function Dashboard() {
   useEffect(() => { localStorage.setItem(EXTRA_KEY, JSON.stringify(extra)) }, [extra])
   useEffect(() => { if (roadmap) localStorage.setItem(ROADMAP_KEY, JSON.stringify(roadmap)); else localStorage.removeItem(ROADMAP_KEY) }, [roadmap])
   useEffect(() => { localStorage.setItem(DREAMS_KEY, JSON.stringify(dreams)) }, [dreams])
+  useEffect(() => { localStorage.setItem(MISSED_KEY, JSON.stringify(missedRecords)) }, [missedRecords])
   useEffect(() => { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)) }, [settings])
 
   useEffect(() => {
@@ -138,6 +145,19 @@ export default function Dashboard() {
   const completed = todaysTasks.filter(t => t.done).length
   const pending = todaysTasks.length - completed
   const progress = todaysTasks.length ? Math.round(completed / todaysTasks.length * 100) : 0
+  const recordedTaskIds = new Set(missedRecords.map(record => record.taskId))
+  const missedTasks = sortedTasks.filter(task => {
+    if (task.done || recordedTaskIds.has(task.id)) return false
+    if (task.date < todayISO()) return true
+    if (task.date > todayISO()) return false
+    const [hour, minute] = (task.end || task.start || '00:00').split(':').map(Number)
+    const end = new Date(); end.setHours(hour, minute, 0, 0)
+    return end.getTime() < Date.now()
+  })
+  const missedMinutes = missedRecords.reduce((sum, record) => sum + (record.durationMinutes || 0), 0)
+  const recentMisses = missedRecords.filter(record => Date.now() - new Date(record.recordedAt).getTime() <= 30*86400000)
+  const reasonCounts = missedReasons.map(reason => ({reason,count:recentMisses.filter(record=>record.reason===reason).length})).filter(item=>item.count>0).sort((a,b)=>b.count-a.count)
+  const recurringReason = reasonCounts[0]?.count >= 2 ? reasonCounts[0].reason : null
   const visibleTasks = sortedTasks.filter(t => {
     if (filter === 'today') return t.date === todayISO()
     if (filter === 'upcoming') return t.date > todayISO() && !t.done
@@ -204,6 +224,26 @@ export default function Dashboard() {
   }
   function toggleTask(id) { setTasks(current => current.map(t => t.id === id ? { ...t, done:!t.done } : t)) }
   function deleteTask(id) { setTasks(current => current.filter(t => t.id !== id)) }
+  function recordMissedTask(task) {
+    const reason = missedReasonDrafts[task.id]
+    if (!reason) return
+    const [sh,sm] = task.start.split(':').map(Number)
+    const [eh,em] = task.end.split(':').map(Number)
+    const durationMinutes = Math.max(0,(eh*60+em)-(sh*60+sm))
+    setMissedRecords(current => [{id:globalThis.crypto?.randomUUID?.()||String(Date.now()),taskId:task.id,title:task.title,category:task.category,plannedDate:task.date,start:task.start,end:task.end,durationMinutes,reason,recordedAt:new Date().toISOString(),recovered:false},...current])
+    setMissedReasonDrafts(current=>({...current,[task.id]:''}))
+  }
+  function recoverOpportunity(record) {
+    const next = new Date()
+    next.setDate(next.getDate()+1)
+    const date = `${next.getFullYear()}-${String(next.getMonth()+1).padStart(2,'0')}-${String(next.getDate()).padStart(2,'0')}`
+    const start = record.start || '19:00'
+    const [hour,minute] = start.split(':').map(Number)
+    const endHour = (hour+1)%24
+    const end = record.end && record.end>start ? record.end : `${String(endHour).padStart(2,'0')}:${String(minute).padStart(2,'0')}`
+    setTasks(current=>[...current,{id:globalThis.crypto?.randomUUID?.()||String(Date.now()),title:record.title,description:'Recovered from Missed Opportunity Analyzer',date,start,end,category:record.category||'Personal',priority:'Medium',reminder:false,done:false,createdAt:new Date().toISOString()}])
+    setMissedRecords(current=>current.map(item=>item.id===record.id?{...item,recovered:true,recoveredAt:new Date().toISOString()}:item))
+  }
   function speak(text) {
     if (!voiceEnabled || !('speechSynthesis' in window)) return
     window.speechSynthesis.cancel()
@@ -338,6 +378,28 @@ export default function Dashboard() {
             </section>
             {active === 'overview' && <div className="mt-6 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl border border-black/10 bg-[#EAE1D6]/50 p-5"><div className="mb-2 flex items-center gap-2 text-[#F4511E]"><CalendarCheck size={18}/><span className="text-sm font-semibold">Plan your day</span></div><p className="text-sm text-[#766C63]">Use My Day to review upcoming tasks, adjust your schedule and keep priorities visible.</p><button onClick={() => setActive('tasks')} className="mt-4 text-sm text-[#F4511E] hover:text-white">Open task manager →</button></div><div className="rounded-2xl border border-black/10 bg-[#EAE1D6]/50 p-5"><div className="mb-2 flex items-center gap-2 text-[#F4511E]"><AlarmClock size={18}/><span className="text-sm font-semibold">25th Hour plan</span></div><p className="text-sm text-[#766C63]">{extra.enabled ? `Your focus intention: ${extra.goal}` : 'Reserve a symbolic 60-minute focus block for a personal goal.'}</p><button onClick={() => setActive('extra')} className="mt-4 text-sm text-[#F4511E] hover:text-white">Manage extra hour →</button></div></div>}
           </>}
+
+          {active === 'missed' && <section className="space-y-6">
+            <div className="relative overflow-hidden rounded-[1.7rem] bg-[#171411] p-6 text-[#F5F0E8] sm:p-8">
+              <div aria-hidden className="absolute -right-12 -top-20 h-64 w-64 rounded-full bg-[#F4511E]/20 blur-3xl"/>
+              <div className="relative grid gap-6 md:grid-cols-[1.2fr_.8fr] md:items-end">
+                <div><p className="mb-3 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[.22em] text-[#FF9A73]"><AlertTriangle size={14}/> Learn from the time that slipped away</p><h2 className="font-display text-3xl font-bold leading-tight sm:text-4xl">Every missed plan<br/><span className="text-[#FF8A60]">has a lesson.</span></h2><p className="mt-3 max-w-lg text-sm leading-relaxed text-white/60">Review unfinished activities, understand what got in the way and make a practical recovery plan. Only tasks past their scheduled end time appear here.</p></div>
+                <div className="grid grid-cols-2 gap-3"><div className="rounded-2xl border border-white/10 bg-white/[.06] p-4"><p className="text-xs text-white/55">Unreviewed</p><p className="mt-2 font-display text-3xl font-bold text-[#FF8A60]">{missedTasks.length}</p></div><div className="rounded-2xl border border-white/10 bg-white/[.06] p-4"><p className="text-xs text-white/55">Time reviewed</p><p className="mt-2 font-display text-3xl font-bold text-[#FF8A60]">{Math.floor(missedMinutes/60)}h {missedMinutes%60}m</p></div></div>
+              </div>
+            </div>
+            <div className="grid gap-5 xl:grid-cols-[1.2fr_.8fr]">
+              <section className="rounded-2xl border border-black/10 bg-white/80 p-5 sm:p-6">
+                <div className="mb-5 flex items-center justify-between gap-3"><div><h3 className="font-display text-xl font-semibold">Needs your reflection</h3><p className="mt-1 text-xs text-[#766C63]">Select the main reason, then record it.</p></div><span className="rounded-full bg-[#F4511E]/10 px-3 py-1 text-xs font-semibold text-[#F4511E]">{missedTasks.length} to review</span></div>
+                {missedTasks.length ? <div className="space-y-3">{missedTasks.map(task=><article key={task.id} className="rounded-xl border border-black/10 bg-[#F5F0E8] p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="font-semibold">{task.title}</h4><p className="mt-1 text-xs text-[#766C63]">{formatDate(task.date)} · {formatTime(task.start)}–{formatTime(task.end)} · {task.category}</p></div><span className="rounded-full bg-[#F4511E]/10 px-2.5 py-1 text-[10px] font-semibold text-[#F4511E]">{Math.max(0,Math.round((new Date(task.date+'T'+task.end)-new Date(task.date+'T'+task.start))/60000))} min planned</span></div><div className="mt-4 flex flex-col gap-3 sm:flex-row"><select aria-label={`Reason for missing ${task.title}`} value={missedReasonDrafts[task.id]||''} onChange={e=>setMissedReasonDrafts(v=>({...v,[task.id]:e.target.value}))} className="min-w-0 flex-1 rounded-xl border border-black/10 bg-white px-3 py-3 text-sm"><option value="">What got in the way?</option>{missedReasons.map(reason=><option key={reason}>{reason}</option>)}</select><button onClick={()=>recordMissedTask(task)} disabled={!missedReasonDrafts[task.id]} className="rounded-full bg-[#F4511E] px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">Record reason</button></div></article>)}</div> : <div className="rounded-xl border border-dashed border-black/15 px-5 py-10 text-center"><CheckCircle2 size={30} className="mx-auto mb-3 text-[#F4511E]"/><h4 className="font-display text-lg font-semibold">You're all caught up.</h4><p className="mt-1 text-sm text-[#766C63]">No overdue unfinished tasks need a review right now.</p></div>}
+              </section>
+              <div className="space-y-5">
+                <section className="rounded-2xl border border-black/10 bg-white/80 p-5"><div className="mb-4 flex items-center gap-2"><TrendingUp size={18} className="text-[#F4511E]"/><h3 className="font-display text-lg font-semibold">Reason patterns</h3></div><p className="mb-4 text-xs text-[#766C63]">Recorded reasons from the last 30 days.</p>{reasonCounts.length?<div className="space-y-4">{reasonCounts.map(item=><div key={item.reason}><div className="mb-1 flex justify-between gap-3 text-xs"><span>{item.reason}</span><strong>{item.count}</strong></div><div className="h-2 overflow-hidden rounded-full bg-[#EAE1D6]"><div className="h-full rounded-full bg-[#F4511E]" style={{width:`${Math.max(8,item.count/Math.max(...reasonCounts.map(x=>x.count))*100)}%`}}/></div></div>)}</div>:<p className="text-sm text-[#766C63]">Your reason comparison will appear after you record a missed opportunity.</p>}</section>
+                <section className="rounded-2xl border border-[#F4511E]/20 bg-[#F4511E]/5 p-5"><div className="mb-3 flex items-center gap-2"><Lightbulb size={18} className="text-[#F4511E]"/><h3 className="font-display text-lg font-semibold">A tip for next time</h3></div><p className="text-sm leading-relaxed text-[#766C63]">{recurringReason? `“${recurringReason}” has appeared more than once recently. Try protecting a smaller focused block and removing one likely obstacle before you begin.`:reasonCounts[0]?.reason==='Distractions'?'Try a 25-minute focus block: silence notifications, close unrelated tabs and keep one task visible.':reasonCounts[0]?.reason==='Lack of preparation'?'Before the next session, write down the first tiny action and prepare the materials you need.':reasonCounts[0]?.reason==='Unexpected work'?'Add buffer time around important tasks and keep one flexible recovery slot in your week.':reasonCounts[0]?.reason==='Low priority'?'Choose one meaningful outcome for the day and schedule it before lower-priority activities.':reasonCounts[0]?.reason==='Poor time management'?'Estimate task duration honestly and schedule a small buffer between activities.':'Start by recording a reason for a missed task. Your history will help surface a more useful prevention tip.'}</p></section>
+              </div>
+            </div>
+            <section className="rounded-2xl border border-black/10 bg-white/80 p-5 sm:p-6"><div className="mb-4 flex items-center gap-2"><History size={18} className="text-[#F4511E]"/><h3 className="font-display text-xl font-semibold">Missed opportunity history</h3></div>{missedRecords.length?<div className="space-y-3">{missedRecords.slice(0,30).map(record=><article key={record.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-black/5 bg-[#F5F0E8] p-4"><div className="min-w-0"><h4 className="truncate text-sm font-semibold">{record.title}</h4><p className="mt-1 text-xs text-[#766C63]">{record.reason} · {record.durationMinutes} min planned · {formatDate(record.plannedDate)}</p></div><div className="flex items-center gap-2">{record.recovered?<span className="rounded-full bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-700">Rescheduled</span>:<button onClick={()=>recoverOpportunity(record)} className="inline-flex items-center gap-2 rounded-full border border-[#F4511E]/30 px-3 py-2 text-xs font-semibold text-[#F4511E] hover:bg-[#F4511E] hover:text-white"><RefreshCw size={13}/> Reschedule tomorrow</button>}</div></article>)}</div>:<p className="text-sm text-[#766C63]">Your reviewed opportunities will be saved here for future comparison.</p>}</section>
+            <p className="text-[11px] leading-relaxed text-[#8A8077]">Analysis is based on tasks stored in this browser. Planned time is an estimate from each task's scheduled start and end. The analyzer does not infer personal reasons; you choose the reason yourself.</p>
+          </section>}
 
           {active === 'extra' && <section className="max-w-2xl rounded-2xl border border-black/10 bg-white/80 p-6 sm:p-8">
             <div className="mb-5 flex items-center gap-3"><Clock3 className="text-[#F4511E]" size={25}/><h2 className="font-display text-xl font-semibold">Your optional 25th Hour</h2></div>
