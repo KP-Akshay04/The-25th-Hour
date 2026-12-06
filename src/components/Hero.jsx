@@ -36,7 +36,7 @@ export default function Hero() {
           >
             <div className="absolute -right-2 top-[18%] h-28 w-28 rounded-full border border-[#F4511E]/30 sm:-right-7 sm:h-40 sm:w-40"/>
             <div className="absolute -left-3 bottom-[18%] h-20 w-20 rounded-full border border-black/10 sm:-left-8 sm:h-28 sm:w-28"/>
-            <Clock className="relative z-10 mx-auto w-full max-w-[34rem]"/>
+            <Clock className="relative z-10 mx-auto -mt-2 w-full max-w-[34rem] lg:-mt-12"/>
             <div className="absolute bottom-5 left-6 right-6 flex items-center justify-between border-t border-black/10 pt-4 text-[9px] font-bold uppercase tracking-[.2em] text-[#82776D] sm:bottom-8 sm:left-10 sm:right-10"><span>01 / Reimagine</span><span>60 minutes · Infinite possibility</span></div>
           </motion.div>
           <div className="absolute -right-2 top-7 rounded-full bg-[#F4511E] px-4 py-2 text-[9px] font-bold uppercase tracking-[.18em] text-white shadow-xl sm:-right-5 sm:top-12">A new perspective ↗</div>
