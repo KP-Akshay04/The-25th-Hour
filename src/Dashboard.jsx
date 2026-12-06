@@ -345,14 +345,16 @@ export default function Dashboard() {
       const list = sortedTasks.filter(t => t.date === todayISO() && !t.done)
       reply = list.length ? `You have ${list.length} pending task(s) today. Your open time depends on the gaps between these scheduled blocks: ${list.map(t=>t.start+'–'+t.end).join(', ')}.` : "Your calendar has no pending tasks today. This is a good opportunity to work on a personal goal."
     } else {
-      const addMatch = text.match(/^(?:please\s+)?(?:add|create|schedule)\s+(?:a\s+)?(?:task\s+)?(.+?)(?:\s+(?:at|on)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?)?$/i)
+      const addMatch = text.match(/^(?:please\\s+)?(?:add|create|schedule)\\s+(?:a\\s+)?(?:task\\s+)?(.+)$/i)
       if (addMatch) {
-        const title = addMatch[1].trim().replace(/[.!?]+$/,'')
+        let title = addMatch[1].trim().replace(/[.!?]+$/,'')
         let hour = 9, minute = 0
-        if (addMatch[2]) {
-          hour = Number(addMatch[2])
-          minute = Number(addMatch[3] || 0)
-          const meridiem = (addMatch[4] || '').toLowerCase()
+        const timeMatch = title.match(/\\s+(?:at|on)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?$/i)
+        if (timeMatch) {
+          title = title.slice(0, timeMatch.index).trim()
+          hour = Number(timeMatch[1])
+          minute = Number(timeMatch[2] || 0)
+          const meridiem = (timeMatch[3] || '').toLowerCase()
           if (meridiem === 'pm' && hour < 12) hour += 12
           if (meridiem === 'am' && hour === 12) hour = 0
         }
@@ -364,7 +366,6 @@ export default function Dashboard() {
           setTasks(current => [...current, { id:globalThis.crypto?.randomUUID?.() || String(Date.now()), title, description:'Added with ARIA', date:todayISO(), start, end, category:'Personal', priority:'Medium', reminder:false, done:false, createdAt:new Date().toISOString() }])
           reply = `Done — I've added “${title}” to today at ${formatTime(start)}. I set aside one hour; you can edit the duration in My Day.`
         } else reply = "Please give me a shorter task name so I can add it."
-
       } else if (/\b(help|what can you do|commands)\b/.test(lower)) {
         reply = "I can summarize today's schedule, help you plan your day, show your tasks and add a task. Try: “Plan my day”, “What tasks do I have today?” or “Add a React practice session at 7 pm”."
       } else {
