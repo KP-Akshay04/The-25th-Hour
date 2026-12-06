@@ -462,10 +462,10 @@ export default function Dashboard() {
         const result = event.results[event.results.length - 1]
         if (!result?.isFinal) return
         const heard = result[0].transcript.trim()
-        const normalized = heard.toLowerCase().replace(/[^a-z\\s]/g, ' ').replace(/\\s+/g, ' ').trim()
+        const normalized = heard.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()
 
         if (conversationModeRef.current) {
-          if (/\\b(goodbye|bye|stop listening|end conversation|that's all)\\b/.test(normalized)) {
+          if (/\b(goodbye|bye|stop listening|end conversation|that's all)\b/.test(normalized)) {
             conversationModeRef.current = false
             if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current)
             idleTimerRef.current = null
@@ -479,11 +479,11 @@ export default function Dashboard() {
           return
         }
 
-        const wakeMatch = normalized.match(/\\b(?:hey|hi)\\s+(?:aria|arya|area)\\b/)
+        const wakeMatch = normalized.match(/\b(?:hey|hi)\s+(?:aria|arya|area)\b/)
         if (!wakeMatch) return
         conversationModeRef.current = true
         armConversationTimeout()
-        const command = normalized.slice(wakeMatch.index + wakeMatch[0].length).trim().replace(/^[,\\s]+/, '')
+        const command = normalized.slice(wakeMatch.index + wakeMatch[0].length).trim().replace(/^[,\s]+/, '')
         if (command) {
           setAriaStatus('Processing command')
           sendMessage(command)
